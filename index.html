@@ -518,6 +518,12 @@ table.ts { width: 100%; border-collapse: separate; border-spacing: 0 3px; margin
 }
 .arc-half .mh.mhb span { font-size: 0.85em; }
 @media (max-height: 500px) { .arc-half .mh.mhb span { font-size: 15px; letter-spacing: 2px; } }
+/* roster: arcade look picker */
+.look-pk { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; width: 100%; margin: 4px 0; }
+.look-pk .small { margin-right: 4px; }
+.look-pk i { width: 8px; }
+.look-sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(0,0,0,.25); padding: 0; cursor: pointer; }
+.look-sw.on { outline: 3px solid #c2410c; outline-offset: 1px; }
 
 </style>
 <style>html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
@@ -7226,7 +7232,7 @@ const ARC = (() => {
     }
     const microW = (str, sc) => { let w2 = 0; for (const ch of String(str)) w2 += (ch === ':' || ch === ' ' || ch === '.' ? 2 : 4) * sc; return w2 - sc; };
     const SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#a86b43', '#8a5432', '#6b3f24', '#4e2c19'];
-    const HAIRC = ['#1b1209', '#1b1209', '#1b1209', '#2e1d10', '#4a2e16', '#6b4a2a', '#c9a04c', '#8a3b1d'];
+    const HAIRC = ['#1b1209', '#1b1209', '#1b1209', '#2e1d10', '#4a2e16', '#6b4a2a', '#c9a04c', '#8a3b1d', '#9a9a9a'];
     // ---- the arena: built once (floor, lines, paint, logos, apron, crowd, photographers) ----
     function buildWorld() {
       const T0 = game.T[0], pri = T0.pri, sec = T0.sec, ww = Math.ceil(wx(LEN + MARGIN)), c = document.createElement('canvas'); c.width = ww; c.height = WORLD_H;
@@ -7286,7 +7292,8 @@ const ARC = (() => {
       const id = pl.p.id || (pl.side * 10 + pl.i), hv = k => hash((id + 1) * 131 + k * 977);
       const sk = SKIN[Math.floor(hv(1) * SKIN.length)], L = LOOKS[Math.floor(hv(2) * LOOKS.length)];
       let hc = HAIRC[Math.floor(hv(3) * 6)]; if (hv(6) < 0.08) hc = HAIRC[6 + Math.floor(hv(7) * 2)];   // a few blonds and redheads
-      return { sk, hc, L, shoe: hv(4) < 0.5 ? '#f4f4f4' : '#202020', bands: hv(5) < 0.3 };
+      const lk = pl.p.look || {};   // the GM can set a player's skin tone and hair color (roster → tap a player → Arcade look)
+      return { sk: lk.sk != null && SKIN[lk.sk] ? SKIN[lk.sk] : sk, hc: lk.hc != null && HAIRC[lk.hc] ? HAIRC[lk.hc] : hc, L, shoe: hv(4) < 0.5 ? '#f4f4f4' : '#202020', bands: hv(5) < 0.3 };
     }
     // the head in an 8-wide box (face in columns 1-6, rows 0-5), at any pixel scale: sprites use 1, portraits 3
     function drawHead(g, ox, oy, sc, lk, band, faceL, front) {
@@ -7727,6 +7734,7 @@ const HELP = [
 <li><b>Game setup</b> (on the matchup screen): Difficulty — Rookie (your shots fall more, a wider green window, the computer's shots fall less and its hands are slower), Pro (even), All-Star (the other way); quarter length; and Control — You vs CPU, or CPU vs CPU to watch the game play itself. Your choices are remembered.</li>
 <li><b>Play your real games</b>: on the Office tab, next to Sim next game, tap <b>Play it in arcade</b> (playoffs too). The arcade score decides who wins and roughly by how much; the sim engine then builds a full-length NBA box score that leans on what each player did in your game (minutes, points, threes, free throws, rebounds, assists, steals, blocks, turnovers), and that is what goes into the standings and the stat history. Any difficulty counts. Quit partway (Pause → Sim / Quit) and the rest of the game is simmed, weighted by how much you played.</li>
 <li><b>Dead balls</b>: after a foul the call stays on screen (who fouled, team foul count or shots) while everyone jogs to the inbound spot or lines up on the lane; nobody teleports. After every quarter a break screen shows the score, line score, team stats, team fouls for the quarter, biggest lead, timeouts and top performers until you tap Start.</li>
+<li><b>Player looks</b>: arcade players get a random skin tone and hair color. To change one, open the Roster tab, tap the player, and pick under Arcade look (Random puts it back).</li>
 <li><b>Camera</b>: Settings → Camera switches between Close (follows the ball) and Full court (the whole floor at once).</li>
 <li><b>Rules</b>: three seconds in the key is a turnover (the ball handler is exempt), pushing fouls can be called on rebounds, and the shooter's card shows his free-throw rating and game line at the line.</li>
 <li><b>Player of the Game</b>: after the final buzzer you get the final score, the line score, the Player of the Game with his stats and shot chart, and the full box score.</li>
@@ -7968,7 +7976,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-11-24q';
+const APP_VERSION = '2026-11-29a';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
@@ -8663,7 +8671,7 @@ function vRoster() {
       <button class="pl-main" data-act="open" data-id="${p.id}"><span class="pos ${m && m.start ? 'st' : ''}">${esc(p.pos)}</span>
       <div class="pl-name">${esc(p.name)} ${archTags(p, 1)}${p.inj ? `<span class="inj">INJ ${injTxt(p)}</span>` : ''}<div class="pl-sub">${p.holdout ? '<b class="bad">HOLDOUT</b> · ' : ''}${p.tradeReq ? '<b class="bad">WANTS OUT</b> · ' : ''}${p.promise ? '<b class="warn">PROMISED MINUTES</b> · ' : ''}Age ${p.age} · ${p.yrs ? p.yrs + ' yr' + (p.yrs > 1 ? 's' : '') : 'Rookie'} · ${m ? Math.round(m.min) + ' min · ' : 'Out of rotation · '}<span class="${G.mor(p) < 50 ? 'bad' : (G.mor(p) >= 75 ? 'good' : '')}">${G.moraleWord(p)}</span> · ${conText(p)}${statLine(p) ? ' · ' + statLine(p) : ''}</div></div>
       <div class="pl-r"><span class="lbl">OVR</span>${rating(p.ovr)}</div><div class="pl-r"><span class="lbl">${G.potKnown(L, p) ? 'POT' : 'SCOUT'}</span>${rating(G.shownPot(L, p))}</div></button>
-      ${ui.open === p.id ? `<div class="pl-act">${p.college || p.draft ? `<span class="small">${esc(p.college || '')}${p.draft ? ` · drafted ${p.draft.year} R${p.draft.rnd} #${p.draft.pick}` : ''}</span>` : ''}<button class="btn sm" data-act="statPlayer" data-id="${p.id}">Career stats</button>${(p.holdout || (G.mor(p) < 50 && G.underpaid(L, p))) && p.con ? `<button class="btn sm primary" data-act="reneg" data-id="${p.id}">New deal ${G.money(G.renegotiatePrice(L, p))}</button>` : ''}${G.extInfo(L, p) ? `<button class="btn sm primary" data-act="extend" data-id="${p.id}">Extend ${G.money(G.extInfo(L, p).sal)}</button>` : ''}${G.canPlayHurt(p) ? `<button class="btn sm" data-act="hurt" data-id="${p.id}">${p.playHurt ? 'Rest him' : 'Play through injury'}</button>` : ''}${confirmBtn('rel' + p.id, 'Release')}${relExtras(p)}<button class="btn sm" data-act="shop" data-id="${p.id}">Offer in trade</button></div>` : ''}
+      ${ui.open === p.id ? `<div class="pl-act">${p.college || p.draft ? `<span class="small">${esc(p.college || '')}${p.draft ? ` · drafted ${p.draft.year} R${p.draft.rnd} #${p.draft.pick}` : ''}</span>` : ''}<button class="btn sm" data-act="statPlayer" data-id="${p.id}">Career stats</button>${(p.holdout || (G.mor(p) < 50 && G.underpaid(L, p))) && p.con ? `<button class="btn sm primary" data-act="reneg" data-id="${p.id}">New deal ${G.money(G.renegotiatePrice(L, p))}</button>` : ''}${G.extInfo(L, p) ? `<button class="btn sm primary" data-act="extend" data-id="${p.id}">Extend ${G.money(G.extInfo(L, p).sal)}</button>` : ''}${G.canPlayHurt(p) ? `<button class="btn sm" data-act="hurt" data-id="${p.id}">${p.playHurt ? 'Rest him' : 'Play through injury'}</button>` : ''}${confirmBtn('rel' + p.id, 'Release')}${relExtras(p)}${lookPicker(p)}<button class="btn sm" data-act="shop" data-id="${p.id}">Offer in trade</button></div>` : ''}
     </div>`; }).join('')}</div></section>`;
 }
 
@@ -8690,6 +8698,12 @@ function perGameCols(career) {
   return [{ h: 'G', f: r => n0(r.s.g) }].concat(career ? [] : [{ h: 'GS', f: r => n0(r.s.gs) }]).concat([
     { h: 'MIN', f: pg('min') }, { h: 'PTS', f: pg('pts') }, { h: 'REB', f: pg('reb') }, { h: 'AST', f: pg('ast') }, { h: 'STL', f: pg('stl') }, { h: 'BLK', f: pg('blk') },
     { h: 'FG%', f: r => pctf(r.s.fgm, r.s.fga) }]).concat(three ? [{ h: '3PM', f: r => num(r.s.tpm) }, { h: '3P%', f: r => pctf(r.s.tpm, r.s.tpa) }] : []).concat([{ h: 'FT%', f: r => pctf(r.s.ftm, r.s.fta) }, { h: 'TO', f: pg('tov') }, { h: 'PF', f: pg('pf') }, { h: 'DQ', f: r => r.s.dq ? num(r.s.dq) : '–' }]);
+}
+// How a player looks in the arcade: skin tone and hair color. Unset means the game picks one for him.
+const ARC_SKIN = ['#f1c9a5', '#e0ac85', '#c68863', '#a86b43', '#8a5432', '#6b3f24', '#4e2c19'], ARC_HAIR = [['#1b1209', 0], ['#4a2e16', 4], ['#6b4a2a', 5], ['#c9a04c', 6], ['#8a3b1d', 7], ['#9a9a9a', 8]];
+function lookPicker(p) {
+  const lk = p.look || {}, sw = (c, on, k) => `<button class="look-sw${on ? ' on' : ''}" style="background:${c}" data-act="look" data-id="${p.id}" data-k="${k}" aria-label="${k}"></button>`;
+  return `<div class="look-pk"><span class="small">Arcade look</span>${ARC_SKIN.map((c, i) => sw(c, lk.sk === i, 'sk:' + i)).join('')}<i></i>${ARC_HAIR.map(([c, i]) => sw(c, lk.hc === i, 'hc:' + i)).join('')}${p.look ? `<button class="btn sm" data-act="look" data-id="${p.id}" data-k="reset">Random</button>` : ''}</div>`;
 }
 function playerTable(rows, career) {
   const nm = { h: 'Player', f: r => `<button class="lnk" data-act="statPlayer" data-id="${r.p.id}">${esc(r.p.name)}</button> <span class="small">${esc(r.p.pos)}</span>` };
@@ -9802,6 +9816,7 @@ function act(a, el) {
     case 'startSeason': { const e = G.startRegular(L, IX()); if (e) flash(e); break; }
     case 'simNext': G.simNextGame(L); break;
     case 'arcReal': arcReal(); return;
+    case 'look': { const p = L.players[id] || Object.values(L.players).find(x => x.id === id); if (p) { const k = el.dataset.k; if (k === 'reset') delete p.look; else { const [f, v] = k.split(':'); p.look = Object.assign({}, p.look, { [f]: +v }); } } break; }
     case 'simWeek': G.simWeek(L); break;
     case 'simSeason': while (L.phase === 'regular') G.simDay(L); break;
     case 'simRound': G.simPlayoffRound(L); break;
