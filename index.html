@@ -6448,7 +6448,7 @@ const ARC = (() => {
       this.shots.push({ side: pl.side, pl, x: pl.x, y: pl.y, make, three, dunk });
       this.ball.holder = null;
       const DK = dunk ? DUNKS[Math.floor(Math.random() * DUNKS.length)] : null;
-      this.ball.flight = { kind: 'shot', by: pl, from: { x: pl.x, y: pl.y, z: pl.z + pl.r.height }, t: 0, T: dunk ? DK.hold + 0.12 : clamp(0.7 + d / 40, 0.7, 1.5), make, three, blocked, dunk, style: DK, hold: DK ? DK.hold : 0, foul: fouled }; this.ctrlToRim(pl.side);   // on defense you take the man nearest the rim for the rebound
+      this.ball.flight = { kind: 'shot', by: pl, from: { x: pl.x, y: pl.y, z: pl.z + pl.r.height }, t: 0, T: dunk ? DK.hold + 0.12 : clamp(0.7 + d / 40, 0.7, 1.5), make, three, blocked, dunk, style: DK, hold: DK ? DK.hold : 0, foul: fouled };   // your defender stays yours when they shoot (Switch to change)
       this.state = 'shot'; delete pl.shooting; if (!close) pl.relT = this.t; this.frontcourt = false; this.backT = 0;   // a shot ends team control
       if (close && !blocked) {   // drive to the rim: dunkers glide in and hang on the rim; layups float in with one hand
         const toward = Math.max(0, d - (dunk ? 0.3 : 1.6)), ux = (h.x - pl.x) / (d || 1), uy = (h.y - pl.y) / (d || 1);
@@ -7778,7 +7778,7 @@ const HELP = [
 <li><b>End of a quarter</b>: in the last five seconds a big countdown shows over the court and beeps each second.</li>
 <li><b>Shooting fouls</b>: the whistle blows on contact but the shot still goes up. If it goes in, it counts and he shoots one (and one); if it misses, he shoots two (three on a three-pointer), and the miss doesn't count as a shot.</li>
 <li><b>Substitutions</b>: only at dead balls (fouls, violations, out of bounds, timeouts, between quarters), never after a made basket. Subs you make from the pause menu during live play check in at the next dead ball. When players check in, a card shows who came in and who went out, and play waits a moment before the inbound.</li>
-<li><b>Who you control on defense</b>: you keep the same defender through passes; tap Switch to change. When the other team shoots, you take your player nearest the basket for the rebound. When your team gets the ball, you take the ball handler.</li>
+<li><b>Who you control on defense</b>: you keep the same defender through passes; tap Switch to change. That includes when the other team shoots. When your team gets the ball, you take the ball handler.</li>
 <li><b>Camera</b>: Settings → Camera switches between Close (follows the ball) and Full court (the whole floor at once).</li>
 <li><b>Rules</b>: three seconds in the key is a turnover (the ball handler is exempt), pushing fouls can be called on rebounds, and the shooter's card shows his free-throw rating and game line at the line.</li>
 <li><b>Player of the Game</b>: after the final buzzer you get the final score, the line score, the Player of the Game with his stats and shot chart, and the full box score.</li>
@@ -8020,7 +8020,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-11-30b';
+const APP_VERSION = '2026-11-30c';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
