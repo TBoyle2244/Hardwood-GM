@@ -524,6 +524,14 @@ table.ts { width: 100%; border-collapse: separate; border-spacing: 0 3px; margin
 .look-pk i { width: 8px; }
 .look-sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(0,0,0,.25); padding: 0; cursor: pointer; }
 .look-sw.on { outline: 3px solid #c2410c; outline-offset: 1px; }
+/* substitution card */
+.arc-subs { position: absolute; right: max(10px, env(safe-area-inset-right)); top: calc(max(8px, env(safe-area-inset-top)) + 64px); background: #120f1c; border: 3px solid #36a3ff; box-shadow: 0 0 0 3px #08214d; padding: 5px 8px 6px; color: #fff; pointer-events: none; z-index: 4; opacity: 0; transform: translateX(30px); transition: opacity .2s, transform .2s; max-width: min(360px, 60vw); }
+.arc-subs.on { opacity: 1; transform: none; }
+.arc-subs .hd { font: 900 11px/1.4 "Courier New", monospace; letter-spacing: 2px; color: #ffd34d; margin-bottom: 3px; }
+.arc-subs .rw { display: flex; align-items: center; gap: 7px; font: 700 13px/1.5 system-ui, sans-serif; white-space: nowrap; }
+.arc-subs .rw i { font: 900 10px/1 "Courier New", monospace; font-style: normal; padding: 3px 4px; color: #fff; text-shadow: 0 1px 0 #000; }
+.arc-subs .in { color: #4ade80; } .arc-subs .out { color: #fca5a5; font-weight: 600; }
+@media (max-height: 500px) { .arc-subs { top: calc(max(6px, env(safe-area-inset-top)) + 46px); } .arc-subs .rw { font-size: 12px; } }
 
 </style>
 <style>html{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
@@ -6147,7 +6155,7 @@ const ARC = (() => {
     setupInbound(side, start) {
       for (const p0 of this.all()) { p0.screen = null; p0.cut = null; } this.swapT = this.scrT = null;
       this.poss = side; this.shot = 24; this.state = 'inbound'; this.wait = start ? 1.2 : 0.9; this.fcSide = side; this.frontcourt = false; this.backT = 0;
-      this.deadBall();
+      const sn0 = this.subN || 0; this.deadBall(); if ((this.subN || 0) !== sn0) this.wait += 1.4;   // a moment to read who checked in
       const own = this.hoopOf(1 - side), d = this.dir(side);
       const put = (pl, x, y, oob) => { pl.z = 0; pl.vz = 0; if (start) { pl.x = x; pl.y = y; pl.goTo = null; if (oob) pl.oob = true; } else pl.goTo = { x, y, oob: !!oob }; };
       this.T[side].P.forEach((pl, i) => put(pl, own.x + d * (8 + i * 6), 10 + i * 7));
@@ -6199,7 +6207,7 @@ const ARC = (() => {
       if (this.state === 'jump') { this.jumpStep(dt, inp); return; }
       if (this.state === 'made') {   // a short pause after a basket: the ball drops through the net, a dunker hangs on the rim
         this.wait -= dt; const b = this.ball; b.z = Math.max(0, b.z - dt * 14); this.moveAll(dt, {});
-        if (this.wait <= 0) { const side = this.madeBy; this.madeBy = null; this.setupInbound(1 - side); }
+        if (this.wait <= 0) { const side = this.madeBy; this.madeBy = null; if (this.pendFT) { const P = this.pendFT; this.pendFT = null; const m = this.msg; this.foulShot(P.pl, P.n, false, true); this.msg = m; this.msgT = Math.max(this.msgT, 1.5); } else this.setupInbound(1 - side); }
         return;
       }
       if (this.state === 'inbound') { this.wait -= dt; this.moveAll(dt, inp); const hb = this.ball.holder; if (hb) { this.ball.x = hb.x + this.dir(hb.side) * 0.8; this.ball.y = hb.y + 0.4; this.ball.z = hb.oob ? 6 : 3.5; } if (hb && hb.goTo) { if (this.wait > 0) { this.inT = 0; } else { this.inT = (this.inT || 0) + dt; if (this.inT < 4) return; hb.x = hb.goTo.x; hb.y = hb.goTo.y; if (hb.goTo.oob) hb.oob = true; hb.goTo = null; } } if (this.wait <= 0) { this.inT = 0; if (hb && hb.oob) this.pass(hb, this.T[hb.side].handler && this.T[hb.side].P.includes(this.T[hb.side].handler) ? this.T[hb.side].handler : this.T[hb.side].P[0]); else this.state = 'live'; } return; }
@@ -6429,14 +6437,15 @@ const ARC = (() => {
       p *= 0.82 + 0.18 * (pl.en == null ? 1 : pl.en);                                      // tired legs, short shots
       let blocked = false;
       if (dfn && open < 3.2 && dfn.z > 0.8 && !dunk) blocked = Math.random() < 0.2 + dfn.r.blk * 0.35;
-      if (dfn && open < 3 && !dfn.blocking && Math.random() < 0.1) { this.foul(dfn); const a1 = Math.random() < p * 0.6, m0 = this.msg; this.foulShot(pl, three ? 3 : 2, a1); this.say(`Shooting foul on ${short(dfn.p)}${a1 ? ' · And one!' : ` · ${three ? 3 : 2} shots`}`, 3); delete pl.shooting; return; }
+      let fouled = null;
+      if (dfn && open < 3 && !dfn.blocking && Math.random() < 0.1) { fouled = dfn; this.foul(dfn); p *= 0.6; blocked = false; this.say(`Foul! ${short(dfn.p)} hit him on the shot`, 2); }   // whistle at contact; we still watch the shot
       p = clamp(p * this.shotMul(pl), 0.02, 0.95);
       const make = !blocked && Math.random() < p;
       pl.st.fga++; if (three) pl.st.tpa++;
       this.shots.push({ side: pl.side, pl, x: pl.x, y: pl.y, make, three, dunk });
       this.ball.holder = null;
       const DK = dunk ? DUNKS[Math.floor(Math.random() * DUNKS.length)] : null;
-      this.ball.flight = { kind: 'shot', by: pl, from: { x: pl.x, y: pl.y, z: pl.z + pl.r.height }, t: 0, T: dunk ? DK.hold + 0.12 : clamp(0.7 + d / 40, 0.7, 1.5), make, three, blocked, dunk, style: DK, hold: DK ? DK.hold : 0 };
+      this.ball.flight = { kind: 'shot', by: pl, from: { x: pl.x, y: pl.y, z: pl.z + pl.r.height }, t: 0, T: dunk ? DK.hold + 0.12 : clamp(0.7 + d / 40, 0.7, 1.5), make, three, blocked, dunk, style: DK, hold: DK ? DK.hold : 0, foul: fouled };
       this.state = 'shot'; delete pl.shooting; if (!close) pl.relT = this.t; this.frontcourt = false; this.backT = 0;   // a shot ends team control
       if (close && !blocked) {   // drive to the rim: dunkers glide in and hang on the rim; layups float in with one hand
         const toward = Math.max(0, d - (dunk ? 0.3 : 1.6)), ux = (h.x - pl.x) / (d || 1), uy = (h.y - pl.y) / (d || 1);
@@ -6590,12 +6599,18 @@ const ARC = (() => {
             this.lastScore = { pl: f.by, t: this.t }; this.pop = { pts, side: f.by.side, hx: h.x, t: this.t };
             this.say(f.dunk ? `${short(f.by.p)}: ${f.style ? f.style.name : 'slam'}!` : f.three ? `${short(f.by.p)} hits the three!` : `${short(f.by.p)} scores`);
             b.flight = null; this.ball.lastPasser = null;
-            if (this.clock <= 0) return this.endQuarter();
-            this.netSwish = { side: h.x > 47 ? 1 : 0, t: 0.9, T: 0.9 }; b.x = h.x; b.y = h.y; b.z = RIM_Z - 0.5; this.state = 'made'; this.madeBy = f.by.side; this.wait = f.dunk ? 1.1 : 0.6; this.rimShake = f.dunk ? 0.6 : 0;
+            if (f.foul) { this.pendFT = { pl: f.by, n: 1 }; this.say(`And one! Foul on ${short(f.foul.p)}`, 3); }   // it counts, and he goes to the line for one
+            else if (this.clock <= 0) return this.endQuarter();
+            this.netSwish = { side: h.x > 47 ? 1 : 0, t: 0.9, T: 0.9 }; b.x = h.x; b.y = h.y; b.z = RIM_Z - 0.5; this.state = 'made'; this.madeBy = f.by.side; this.wait = f.foul ? 1.3 : f.dunk ? 1.1 : 0.6; this.rimShake = f.dunk ? 0.6 : 0;
             if (f.dunk) { const pl = f.by; this.slam = { hx: h.x, t: this.t }; pl.glide = { x: pl.x, y: pl.y, sp: 2, z: RIM_Z + 0.3 - (this.spriteFt || 4.8) }; pl.hang = 0.55 + (f.style && f.style.hang || 0); if (pl.anim && pl.anim.k === 'dunk') pl.anim.T = pl.anim.t + pl.hang + 0.45; }   // throw it down, then hang on the rim
             return;
           }
           b.flight = null; this.ball.lastPasser = null;
+          if (f.foul) {   // missed while fouled: not a shot attempt; he shoots two (three on a three) after the ball comes off the rim
+            f.by.st.fga--; if (f.three) f.by.st.tpa--; const n = f.three ? 3 : 2;
+            this.rimHit = { side: h.x > 47 ? 1 : 0, t: 0.25 }; b.x = h.x - this.dir(f.by.side) * 1.5; b.y = h.y; b.z = RIM_Z;
+            this.pendFT = { pl: f.by, n }; this.say(`Shooting foul on ${short(f.foul.p)} · ${n} shots`, 3); this.state = 'made'; this.madeBy = f.by.side; this.wait = 1.3; return;
+          }
           if (this.clock <= 0) return this.endQuarter();
           // the miss bounces: off the glass (more often from the wings and from long range) or off the rim, away from the basket
           const dsh = Math.hypot(f.from.x - h.x, f.from.y - h.y), back = -this.dir(f.by.side), glass = Math.random() < (Math.abs(f.from.y - h.y) > 6 ? 0.35 : 0.18) + (dsh > 20 ? 0.1 : 0);
@@ -6700,6 +6715,7 @@ const ARC = (() => {
       Object.assign(inn, { i: slot, x: out.x, y: out.y, z: 0, vz: 0, vx: 0, vy: 0, oob: out.oob, anim: null, glide: null, hang: 0, cut: null, drive: 0, stun: 0, burst: 0 });
       Object.assign(out, { i: null, z: 0, vz: 0, oob: false, anim: null, glide: null, hang: 0, blocking: false, landing: null, shooting: null });
       T.P[slot] = inn; T.B[bi] = out;
+      this.subN = (this.subN || 0) + 1; (this.subLog = this.subLog || []).push({ side, inn: inn.p.name, out: out.p.name, pos: inn.p.pos, t: this.t });   // for the on-screen substitution card
       const b = this.ball; if (b.holder === out) this.give(inn); if (b.flight && b.flight.to === out) b.flight.to = inn;
       if (this.ctrl[side] === out) this.ctrl[side] = inn;
       if (this.user === side) this.pickCtrl();
@@ -6837,13 +6853,14 @@ const ARC = (() => {
         bounce() { tone(140, 0.09, 'sine', 0.32, 70); noise(0.04, 'lowpass', 400, 1, 0.12); },
         squeak() { tone(2300 + Math.random() * 900, 0.09, 'sawtooth', 0.05, 3400, 0.01); },
         whistle() { const t0 = ac.currentTime, o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = 2900; lfo.frequency.value = 32; lg.gain.value = 140; lfo.connect(lg); lg.connect(o.frequency); env(g, t0, 0.01, 0.22, 0.45); o.connect(g); g.connect(master); o.start(t0); lfo.start(t0); o.stop(t0 + 0.5); lfo.stop(t0 + 0.5); },
+        beep(k) { tone(k ? 1320 : 990, 0.13, 'square', 0.13, null, 0.004); },
         buzzer() { tone(196, 1.1, 'square', 0.16, null, 0.01); tone(199, 1.1, 'sawtooth', 0.08, null, 0.01); },
         cheer(k) { if (!crowdGain) return; const t0 = ac.currentTime, g = crowdGain.gain; g.cancelScheduledValues(t0); g.setValueAtTime(g.value, t0); g.linearRampToValueAtTime(0.05 + 0.25 * (k || 1), t0 + 0.15); g.exponentialRampToValueAtTime(0.05, t0 + 1.8); },
         ooh() { if (!crowdGain) return; tone(330, 0.7, 'sine', 0.04, 220, 0.15); this.cheer(0.5); }
       };
       return { init, play(n, k) { if (!on || !ac) return; try { P[n](k); } catch (e) {} }, get on() { return on; }, set(v) { on = v; try { localStorage.setItem('arcSound', v ? 'on' : 'off'); } catch (e) {} if (master) master.gain.value = v ? 0.55 : 0; }, stop() { try { if (ac) ac.close(); } catch (e) {} ac = null; } };
     })();
-    const sndSeen = { swish: null, rim: null, msgN: 0, state: '', pop: null }; let dribT = 0, squeakT = 0;
+    const sndSeen = { swish: null, rim: null, msgN: 0, state: '', pop: null, sec: 99 }; let dribT = 0, squeakT = 0;
     // play sounds for whatever happened since the last frame
     function sounds(dt) {
       if (!SFX.on) return;
@@ -6854,6 +6871,7 @@ const ARC = (() => {
         if (/foul|violation|Out of bounds|Timeout|Charge!/i.test(m)) SFX.play('whistle');
         else if (/Steal|Picked off|Blocked|Stripped|Crossed/.test(m)) SFX.play('ooh');
         else if (/slam|Alley-oop/i.test(m)) SFX.play('cheer', 1.4); }
+      { const sec = Math.ceil(game.clock); if (sec !== sndSeen.sec) { if (sec >= 1 && sec <= 5 && sec < sndSeen.sec && !game.over) SFX.play('beep', sec === 1); sndSeen.sec = sec; } }   // last five seconds: one beep a second
       if (game.state !== sndSeen.state) { if ((game.state === 'break' || game.state === 'end') && sndSeen.state !== '') SFX.play('buzzer'); sndSeen.state = game.state; }
       const hb = game.ball.holder; dribT -= dt;
       if (hb && game.state === 'live' && hb.z === 0 && !hb.shooting && !hb.oob && dribT <= 0) { const sp = Math.hypot(hb.vx, hb.vy); dribT = sp > 3 ? 0.36 : 0.55; SFX.play('bounce'); }
@@ -7128,6 +7146,11 @@ const ARC = (() => {
       const mTxt = game.msgT > 0 ? game.msg : ''; if (mTxt !== hudCache.m) { hudCache.m = mTxt; msgEl.textContent = mTxt; }
       if (game.over && !ui.querySelector('.arc-end')) showEnd();
       if (game.half && !ui.querySelector('.arc-half')) showHalf();
+      const SL2 = game.subLog || []; if (SL2.length > subSeen) {   // a quick card with who checked in and out
+        const fresh = SL2.slice(subSeen).filter(e => game.t - e.t < 1.5); subSeen = SL2.length;
+        if (fresh.length) { let el = ui.querySelector('.arc-subs'); if (!el) { el = document.createElement('div'); el.className = 'arc-subs'; ui.appendChild(el); }
+          el.innerHTML = `<div class="hd">SUBSTITUTION${fresh.length > 1 ? 'S' : ''}</div>${fresh.map(e => { const T = game.T[e.side]; return `<div class="rw"><i style="background:${T.pri}">${T.abbr}</i><b class="in">▲ ${e.inn}</b><span class="out">▼ ${e.out}</span></div>`; }).join('')}`;
+          el.classList.add('on'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 2600); } }
       const F = game.fts, ftOn = false;
       if (ftOn) { const m = game.ftMeter();
         if (!ftEl) { ftEl = document.createElement('div'); ftEl.className = 'arc-ftm'; ftEl.innerHTML = '<div class="lb"></div><div class="bar"><i class="z"></i><b></b></div><div class="hn">Tap SHOOT when the marker is in the green</div>'; ui.appendChild(ftEl); }
@@ -7138,7 +7161,7 @@ const ARC = (() => {
       const lq = game.q === 1 ? 1 : game.q === 3 ? 3 : 0;
       if (lq && lq !== lineupQ && (game.state === 'jump' || game.state === 'inbound')) { lineupQ = lq; showLineups(); }
     }
-    let lineupQ = 0, ftEl = null;
+    let lineupQ = 0, ftEl = null, subSeen = (game.subLog || []).length;
     // Start of each half: both starting fives across the bottom, like a TV graphic.
     function showLineups() {
       const old = ui.querySelector('.arc-lu'); if (old) old.remove();
@@ -7497,6 +7520,9 @@ const ARC = (() => {
         for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2 + 0.3, r = 3 + sa * 38, x2 = Math.round(sx + Math.cos(a) * r), y2 = Math.round(sy + Math.sin(a) * r * 0.7);
           px.fillStyle = i % 2 ? '#ffd34d' : '#ffffff'; px.globalAlpha = Math.max(0, 1 - sa / 0.4); px.fillRect(x2, y2, i % 3 ? 1 : 2, i % 3 ? 1 : 2); }
         px.restore(); }
+      if (game.clock > 0 && game.clock <= 5 && !game.over && game.state !== 'break' && !game.half) {   // last five seconds: a big countdown over the court
+        const n = Math.ceil(game.clock), fr = n - game.clock; px.save(); px.setTransform(1, 0, 0, 1, 0, 0); px.globalAlpha = 0.6 + 0.4 * (1 - fr);
+        pixText(px, String(n), Math.round(PW * RS / 2), Math.round(PH * RS * 0.36), Math.round(PH * RS * (0.2 + 0.08 * (1 - fr))), '#ff2d20', 0, '#1a0000'); px.restore(); }
       const PO = game.pop, pa = PO ? game.t - PO.t : 9;   // "+2" floats up over the basket in the scoring team's color
       if (PO && pa < 1.2) { const [px2, py2] = toScr(PO.hx, HY, RIM_Z + 3 + pa * 5), T2 = game.T[PO.side], col = T2.pri === '#1a1a1a' ? T2.sec : T2.pri;
         px.save(); px.setTransform(1, 0, 0, 1, 0, 0); px.globalAlpha = pa > 0.8 ? Math.max(0, (1.2 - pa) / 0.4) : 1; pixText(px, '+' + PO.pts, Math.round(px2 * RS), Math.round(py2 * RS), 26, col, 0, '#ffffff'); px.restore(); }
@@ -7735,6 +7761,9 @@ const HELP = [
 <li><b>Play your real games</b>: on the Office tab, next to Sim next game, tap <b>Play it in arcade</b> (playoffs too). The arcade score decides who wins and roughly by how much; the sim engine then builds a full-length NBA box score that leans on what each player did in your game (minutes, points, threes, free throws, rebounds, assists, steals, blocks, turnovers), and that is what goes into the standings and the stat history. Any difficulty counts. Quit partway (Pause → Sim / Quit) and the rest of the game is simmed, weighted by how much you played.</li>
 <li><b>Dead balls</b>: after a foul the call stays on screen (who fouled, team foul count or shots) while everyone jogs to the inbound spot or lines up on the lane; nobody teleports. After every quarter a break screen shows the score, line score, team stats, team fouls for the quarter, biggest lead, timeouts and top performers until you tap Start.</li>
 <li><b>Player looks</b>: arcade players get a random skin tone and hair color. To change one, open the Roster tab, tap the player, and pick under Arcade look (Random puts it back).</li>
+<li><b>End of a quarter</b>: in the last five seconds a big countdown shows over the court and beeps each second.</li>
+<li><b>Shooting fouls</b>: the whistle blows on contact but the shot still goes up. If it goes in, it counts and he shoots one (and one); if it misses, he shoots two (three on a three-pointer), and the miss doesn't count as a shot.</li>
+<li><b>Substitutions</b>: when players check in, a card shows who came in and who went out, and play waits a moment before the inbound.</li>
 <li><b>Camera</b>: Settings → Camera switches between Close (follows the ball) and Full court (the whole floor at once).</li>
 <li><b>Rules</b>: three seconds in the key is a turnover (the ball handler is exempt), pushing fouls can be called on rebounds, and the shooter's card shows his free-throw rating and game line at the line.</li>
 <li><b>Player of the Game</b>: after the final buzzer you get the final score, the line score, the Player of the Game with his stats and shot chart, and the full box score.</li>
@@ -7976,7 +8005,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-11-29a';
+const APP_VERSION = '2026-11-30a';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
