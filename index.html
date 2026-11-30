@@ -6152,10 +6152,10 @@ const ARC = (() => {
         if (big && dist(hb, h) > 15 && dist(big, hb) < 30) big.screen = { t: 2.8, side: hb.y > HY ? -1 : 1 };
       }
     }
-    setupInbound(side, start) {
+    setupInbound(side, start, afterMake) {
       for (const p0 of this.all()) { p0.screen = null; p0.cut = null; } this.swapT = this.scrT = null;
       this.poss = side; this.shot = 24; this.state = 'inbound'; this.wait = start ? 1.2 : 0.9; this.fcSide = side; this.frontcourt = false; this.backT = 0;
-      const sn0 = this.subN || 0; this.deadBall(); if ((this.subN || 0) !== sn0) this.wait += 1.4;   // a moment to read who checked in
+      this.deadInb = !afterMake; const sn0 = this.subN || 0; if (!afterMake) this.deadBall(); if ((this.subN || 0) !== sn0) this.wait += 1.4;   // no subs after a made basket   // a moment to read who checked in
       const own = this.hoopOf(1 - side), d = this.dir(side);
       const put = (pl, x, y, oob) => { pl.z = 0; pl.vz = 0; if (start) { pl.x = x; pl.y = y; pl.goTo = null; if (oob) pl.oob = true; } else pl.goTo = { x, y, oob: !!oob }; };
       this.T[side].P.forEach((pl, i) => put(pl, own.x + d * (8 + i * 6), 10 + i * 7));
@@ -6177,7 +6177,10 @@ const ARC = (() => {
       if (this.user == null) return;
       const me = this.T[this.user];
       if (this.poss === this.user && this.ball.holder && this.ball.holder.side === this.user) { this.ctrl[this.user] = this.ball.holder; return; }
-      if (force || !this.ctrl[this.user] || this.ctrl[this.user].side !== this.user) this.ctrl[this.user] = me.P.slice().sort((a, b) => dist(a, this.ball) - dist(b, this.ball))[0];
+      const cur = this.ctrl[this.user];   // on defense you keep the man you have; you only switch with the Switch button, when your team gets the ball, or when a shot goes up (ctrlToRim)
+      if (!cur || cur.side !== this.user || !me.P.includes(cur)) this.ctrl[this.user] = me.P.slice().sort((a, b) => dist(a, this.ball) - dist(b, this.ball))[0];
+    }
+    ctrlToRim(shooterSide) { if (this.user == null || shooterSide === this.user) return; const h = this.hoopOf(shooterSide); this.ctrl[this.user] = this.T[this.user].P.slice().sort((a, b) => dist(a, h) - dist(b, h))[0];
     }
     // Man-to-man matchups by position: guards on guards, forwards on forwards, bigs on bigs (height breaks ties).
     // Worked out again whenever either lineup changes.
@@ -6207,7 +6210,7 @@ const ARC = (() => {
       if (this.state === 'jump') { this.jumpStep(dt, inp); return; }
       if (this.state === 'made') {   // a short pause after a basket: the ball drops through the net, a dunker hangs on the rim
         this.wait -= dt; const b = this.ball; b.z = Math.max(0, b.z - dt * 14); this.moveAll(dt, {});
-        if (this.wait <= 0) { const side = this.madeBy; this.madeBy = null; if (this.pendFT) { const P = this.pendFT; this.pendFT = null; const m = this.msg; this.foulShot(P.pl, P.n, false, true); this.msg = m; this.msgT = Math.max(this.msgT, 1.5); } else this.setupInbound(1 - side); }
+        if (this.wait <= 0) { const side = this.madeBy; this.madeBy = null; if (this.pendFT) { const P = this.pendFT; this.pendFT = null; const m = this.msg; this.foulShot(P.pl, P.n, false, true); this.msg = m; this.msgT = Math.max(this.msgT, 1.5); } else this.setupInbound(1 - side, false, true); }
         return;
       }
       if (this.state === 'inbound') { this.wait -= dt; this.moveAll(dt, inp); const hb = this.ball.holder; if (hb) { this.ball.x = hb.x + this.dir(hb.side) * 0.8; this.ball.y = hb.y + 0.4; this.ball.z = hb.oob ? 6 : 3.5; } if (hb && hb.goTo) { if (this.wait > 0) { this.inT = 0; } else { this.inT = (this.inT || 0) + dt; if (this.inT < 4) return; hb.x = hb.goTo.x; hb.y = hb.goTo.y; if (hb.goTo.oob) hb.oob = true; hb.goTo = null; } } if (this.wait <= 0) { this.inT = 0; if (hb && hb.oob) this.pass(hb, this.T[hb.side].handler && this.T[hb.side].P.includes(this.T[hb.side].handler) ? this.T[hb.side].handler : this.T[hb.side].P[0]); else this.state = 'live'; } return; }
@@ -6445,7 +6448,7 @@ const ARC = (() => {
       this.shots.push({ side: pl.side, pl, x: pl.x, y: pl.y, make, three, dunk });
       this.ball.holder = null;
       const DK = dunk ? DUNKS[Math.floor(Math.random() * DUNKS.length)] : null;
-      this.ball.flight = { kind: 'shot', by: pl, from: { x: pl.x, y: pl.y, z: pl.z + pl.r.height }, t: 0, T: dunk ? DK.hold + 0.12 : clamp(0.7 + d / 40, 0.7, 1.5), make, three, blocked, dunk, style: DK, hold: DK ? DK.hold : 0, foul: fouled };
+      this.ball.flight = { kind: 'shot', by: pl, from: { x: pl.x, y: pl.y, z: pl.z + pl.r.height }, t: 0, T: dunk ? DK.hold + 0.12 : clamp(0.7 + d / 40, 0.7, 1.5), make, three, blocked, dunk, style: DK, hold: DK ? DK.hold : 0, foul: fouled }; this.ctrlToRim(pl.side);   // on defense you take the man nearest the rim for the rebound
       this.state = 'shot'; delete pl.shooting; if (!close) pl.relT = this.t; this.frontcourt = false; this.backT = 0;   // a shot ends team control
       if (close && !blocked) {   // drive to the rim: dunkers glide in and hang on the rim; layups float in with one hand
         const toward = Math.max(0, d - (dunk ? 0.3 : 1.6)), ux = (h.x - pl.x) / (d || 1), uy = (h.y - pl.y) / (d || 1);
@@ -6750,7 +6753,7 @@ const ARC = (() => {
     // Inbound from the sideline at the spot of the foul; the shot clock goes back up to at least 14.
     sideOut(side, x) {
       for (const p0 of this.all()) { p0.goTo = null; p0.screen = null; p0.cut = null; p0.anim = null; p0.glide = null; p0.hang = 0; p0.oob = false; p0.blocking = false; p0.landing = null; p0.shooting = null; p0.stepTo = null; p0.charge = 0; p0.drive = 0; }
-      this.poss = side; this.shot = Math.max(this.shot, 14); this.state = 'inbound'; this.wait = 1.1; this.ball.flight = null;
+      this.poss = side; this.shot = Math.max(this.shot, 14); this.state = 'inbound'; this.wait = 1.1; this.ball.flight = null; this.deadInb = true;
       this.deadBall();
       const P5 = this.T[side].P, bx = clamp(x, 6, LEN - 6), hd = this.T[side].handler && P5.includes(this.T[side].handler) ? this.T[side].handler : P5[0];
       const inb = P5.filter(p => p !== hd).sort((a, b) => Math.hypot(a.x - bx, a.y) - Math.hypot(b.x - bx, b.y))[0] || P5[0];
@@ -6759,7 +6762,18 @@ const ARC = (() => {
       this.fcSide = side; this.frontcourt = (bx - LEN / 2) * this.dir(side) > 0; this.backT = 0;
       this.give(inb); this.pickCtrl();
     }
-    deadBall() { for (const side of [0, 1]) if (this.user !== side || this.autoSub[side] || this.T[side].P.some(p => p.fouledOut)) this.autoSubs(side); }
+    isDead() { return this.state === 'break' || this.state === 'ft' || this.state === 'jump' || (this.state === 'inbound' && this.deadInb); }
+    // Your subs from the pause menu: right away during a dead ball, otherwise they check in at the next one
+    reqSub(side, slot, bi) {
+      const out = this.T[side].P[slot], inn = this.T[side].B[bi]; if (!out || !inn) return { err: 'Pick a player on the floor and one on the bench.' };
+      if (inn.fouledOut) return { err: `${inn.p.name} has fouled out.` };
+      if (this.isDead()) { const e = this.sub(side, slot, bi); return e ? { err: e } : { now: true }; }
+      this.subQ = (this.subQ || []).filter(q => q.out !== out && q.inn !== inn); this.subQ.push({ side, out, inn }); return { queued: true };
+    }
+    deadBall() {
+      for (const q of (this.subQ || [])) { const T = this.T[q.side], slot = T.P.indexOf(q.out), bi = T.B.indexOf(q.inn); if (slot >= 0 && bi >= 0) this.sub(q.side, slot, bi); }
+      this.subQ = [];
+      for (const side of [0, 1]) if (this.user !== side || this.autoSub[side] || this.T[side].P.some(p => p.fouledOut)) this.autoSubs(side); }
     /* ----- ball-handler moves ----- */
     // crossover / hesitation / spin / step-back: beat the man guarding you. Better handlers and quicker players win more often.
     dribbleMove(pl, kind, dir) {
@@ -7067,7 +7081,7 @@ const ARC = (() => {
             return renderMenu(); }
           const r = e.target.closest('[data-sub]'); if (r && subSide === game.user) { const k = +r.dataset.sub.slice(1);
             if (r.dataset.sub[0] === 's') { subSel = subSel === k ? null : k; subMsg = subSel == null ? '' : `Now tap a bench player to bring in for ${game.T[subSide].P[k].p.name}.`; }
-            else if (subSel != null) { const out = game.T[subSide].P[subSel].p.name, inn = game.T[subSide].B[k].p.name, err = game.sub(subSide, subSel, k); subMsg = err || `${inn} checks in for ${out}.`; subSel = null; cardKey = ''; }
+            else if (subSel != null) { const out = game.T[subSide].P[subSel].p.name, inn = game.T[subSide].B[k].p.name, r = game.reqSub(subSide, subSel, k); subMsg = r.err || (r.now ? `${inn} checks in for ${out}.` : `${inn} will check in for ${out} at the next dead ball.`); subSel = null; cardKey = ''; }
             else subMsg = 'Tap a starter first, then the bench player to bring in.';
             renderMenu(); }
         });
@@ -7763,7 +7777,8 @@ const HELP = [
 <li><b>Player looks</b>: arcade players get a random skin tone and hair color. To change one, open the Roster tab, tap the player, and pick under Arcade look (Random puts it back).</li>
 <li><b>End of a quarter</b>: in the last five seconds a big countdown shows over the court and beeps each second.</li>
 <li><b>Shooting fouls</b>: the whistle blows on contact but the shot still goes up. If it goes in, it counts and he shoots one (and one); if it misses, he shoots two (three on a three-pointer), and the miss doesn't count as a shot.</li>
-<li><b>Substitutions</b>: when players check in, a card shows who came in and who went out, and play waits a moment before the inbound.</li>
+<li><b>Substitutions</b>: only at dead balls (fouls, violations, out of bounds, timeouts, between quarters), never after a made basket. Subs you make from the pause menu during live play check in at the next dead ball. When players check in, a card shows who came in and who went out, and play waits a moment before the inbound.</li>
+<li><b>Who you control on defense</b>: you keep the same defender through passes; tap Switch to change. When the other team shoots, you take your player nearest the basket for the rebound. When your team gets the ball, you take the ball handler.</li>
 <li><b>Camera</b>: Settings → Camera switches between Close (follows the ball) and Full court (the whole floor at once).</li>
 <li><b>Rules</b>: three seconds in the key is a turnover (the ball handler is exempt), pushing fouls can be called on rebounds, and the shooter's card shows his free-throw rating and game line at the line.</li>
 <li><b>Player of the Game</b>: after the final buzzer you get the final score, the line score, the Player of the Game with his stats and shot chart, and the full box score.</li>
@@ -8005,7 +8020,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-11-30a';
+const APP_VERSION = '2026-11-30b';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
