@@ -7691,7 +7691,7 @@ const ARC = (() => {
     }
     function stop(exit) { SFX.stop(); alive = false; cancelAnimationFrame(raf); window.removeEventListener('resize', size); window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); root.remove(); if (exit) onExit('quit'); }
     if (typeof window !== 'undefined') window.__arcSprite = (pl, frame, pose, faceL) => sprite(pl, frame, pose, faceL).c.toDataURL();   // for tests
-    if (game.user != null) showMatchup();
+    showMatchup();   // always: the setup screen is where you pick You vs CPU or watch
     raf = requestAnimationFrame(frame);
     return { stop, game };
   }
@@ -7699,7 +7699,7 @@ const ARC = (() => {
   // Start a game in a full-screen layer. opts: { home, away (team objects with players), year, qsec, onExit }
   function start(opts) {
     const root = document.createElement('div'); root.className = 'arc-root'; document.body.appendChild(root);
-    const game = new Game({ teams: [opts.home, opts.away], year: opts.year, qsec: opts.qsec, user: (() => { try { return localStorage.getItem('arcCtl') === 'cpu' ? null : (opts.userSide || 0); } catch (e) { return opts.userSide || 0; } })(), diff: (() => { try { const v = localStorage.getItem('arcDiff'); return v == null ? 1 : +v; } catch (e) { return 1; } })(), autoDef: (() => { try { return localStorage.getItem('arcAutoD') !== 'off'; } catch (e) { return true; } })() });
+    const game = new Game({ teams: [opts.home, opts.away], year: opts.year, qsec: opts.qsec, user: (() => { try { return !opts.real && localStorage.getItem('arcCtl') === 'cpu' ? null : (opts.userSide || 0); } catch (e) { return opts.userSide || 0; } })(), diff: (() => { try { const v = localStorage.getItem('arcDiff'); return v == null ? 1 : +v; } catch (e) { return 1; } })(), autoDef: (() => { try { return localStorage.getItem('arcAutoD') !== 'off'; } catch (e) { return true; } })() });
     game.real = !!opts.real; game.youSide = opts.userSide || 0;
     const v = View(root, game, how => { if (how === 'again' && !opts.real) start(opts); else if (opts.onExit) opts.onExit(game); });
     if (typeof window !== 'undefined') window.__arcGame = game;   // for automated tests
@@ -8020,7 +8020,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-11-30c';
+const APP_VERSION = '2026-12-05a';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
