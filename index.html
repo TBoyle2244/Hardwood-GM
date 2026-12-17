@@ -366,6 +366,10 @@ details.more summary { cursor: pointer; font-family: var(--cond); font-weight: 6
 .arc-pad .pb { position: absolute; width: 86px; height: 86px; border-radius: 50%; pointer-events: auto; background: rgba(255,255,255,.08); border: 3px dashed rgba(255,255,255,.55); color: rgba(255,255,255,.85); font: 800 17px/1 system-ui, -apple-system, sans-serif; text-shadow: 0 2px 0 rgba(0,0,0,.45); touch-action: none; }
 .arc-pad .pb.top { left: 72px; top: 0; } .arc-pad .pb.left { left: 0; top: 72px; } .arc-pad .pb.right { right: 0; top: 72px; } .arc-pad .pb.bottom { left: 72px; bottom: 0; }
 .arc-pad .pb.on { background: rgba(255,255,255,.3); transform: scale(.94); }
+/* career arcade: one big Call for pass button when a teammate has the ball, and a bench note while you sit */
+.arc-pad .pb.call { left: 35px; top: 35px; width: 160px; height: 160px; font-size: 22px; line-height: 1.15; border-style: solid; border-color: #ffd23f; color: #ffd23f; }
+.arc-pad .pbench { position: absolute; right: 0; bottom: 20px; width: 220px; padding: 12px 14px; border-radius: 12px; background: rgba(11,12,18,.78); color: #fff; font: 800 18px/1.2 system-ui, -apple-system, sans-serif; text-align: center; }
+.arc-pad .pbench small { display: block; margin-top: 6px; font-weight: 500; font-size: 13px; color: #cfd6e4; }
 .arc-card { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); min-width: 200px; background: #0f3f8f; border: 3px solid #36a3ff; box-shadow: 0 0 0 3px #08214d; padding: 6px 10px 6px; font-family: system-ui, -apple-system, sans-serif; pointer-events: none; }
 .arc-card:empty { display: none; }
 .arc-card .nm { font-weight: 700; font-size: 14px; } .arc-card .nm span { color: #9fd0ff; font-weight: 600; }
@@ -391,7 +395,7 @@ details.more summary { cursor: pointer; font-family: var(--cond); font-weight: 6
 .arc-menu .note { margin: 4px 2px 8px; font-size: 13px; color: #d7ebff; }
 .arc-menu .set { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .arc-menu .mf { display: flex; justify-content: space-between; } .arc-menu .mf button { min-width: 130px; } .arc-menu .mf .go { background: #1a8f4a; border-color: #4ade80; }
-@media (max-width: 700px), (max-height: 500px) { .arc-pad { width: 180px; height: 180px; } .arc-pad .pb { width: 68px; height: 68px; font-size: 14px; } .arc-pad .pb.top, .arc-pad .pb.bottom { left: 56px; } .arc-pad .pb.left, .arc-pad .pb.right { top: 56px; } .arc-menu .tabs { width: 120px; } .arc-card { min-width: 160px; } .arc-card .rt { gap: 8px; } }
+@media (max-width: 700px), (max-height: 500px) { .arc-pad .pb.call { left: 25px; top: 25px; width: 130px; height: 130px; font-size: 18px; } .arc-pad .pbench { width: 180px; font-size: 15px; } .arc-pad { width: 180px; height: 180px; } .arc-pad .pb { width: 68px; height: 68px; font-size: 14px; } .arc-pad .pb.top, .arc-pad .pb.bottom { left: 56px; } .arc-pad .pb.left, .arc-pad .pb.right { top: 56px; } .arc-menu .tabs { width: 120px; } .arc-card { min-width: 160px; } .arc-card .rt { gap: 8px; } }
 /* arcade: tonight's matchup */
 .arc-match { position: absolute; inset: 0; z-index: 6; pointer-events: auto; background: rgba(8,10,22,.88); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: max(10px, env(safe-area-inset-top)) 14px 12px; overflow: auto; font-family: system-ui, -apple-system, sans-serif; }
 .arc-match .mh { width: min(1000px, 100%); background: #120f1c; border: 3px solid #36a3ff; box-shadow: 0 0 0 3px #08214d; color: #fff; font: 900 clamp(18px, 3.4vw, 30px)/1 "Courier New", monospace; letter-spacing: .3em; text-align: center; padding: 10px; }
@@ -3510,7 +3514,7 @@ function playGame(L, g, opts) {
   let hp = Math.max(50, Math.round(hx + shared + R.norm() * sd)), ap = Math.max(50, Math.round(ax + shared + R.norm() * sd));
   let ot = 0; const otp = [[], []];
   while (hp === ap) { ot++; const a = Math.max(2, Math.round(hx * 5 / 48 + R.norm() * 3.3)), b = Math.max(2, Math.round(ax * 5 / 48 + R.norm() * 3.3)) + (ot >= 5 ? 1 : 0); hp += a; ap += b; otp[0].push(a); otp[1].push(b); }
-  const AR = opts.arcade || (L._arc && (g.h === L.user || g.a === L.user) ? L._arc : null);
+  const AR = opts.arcade || (L._arc && L._arc.t && L._arc.t[g.h] && L._arc.t[g.a] ? L._arc : null);   // the arcade game's two teams (your GM team, or your career player's team)
   if (AR && AR.t[g.h] && AR.t[g.a]) {   // played in the arcade: its score sets the winner and how lopsided it was, stretched to a full NBA game
     const ah = AR.t[g.h].pts, aa = AR.t[g.a].pts, f = clamp(AR.f, 0, 1), tot = hp + ap, sh = 0.5 + ((ah + 1) / (ah + aa + 2) - 0.5) * 0.45;
     let h2 = Math.round(f * tot * sh + (1 - f) * hp), a2 = Math.round(f * tot * (1 - sh) + (1 - f) * ap);
@@ -3681,16 +3685,18 @@ function endWeek(L) {
   L.wkres = {}; L.wkUser = [];
 }
 function simWeek(L) { const end = Math.min((Math.floor(L.day / 7) + 1) * 7, L.schedule.length); while (L.phase === 'regular' && L.day < end) simDay(L); }
-function userPlaysOn(L, d) { return (L.schedule[d] || []).some(g => g.h === L.user || g.a === L.user); }
+function userPlaysOn(L, d, tid) { if (tid == null) tid = L.user; return (L.schedule[d] || []).some(g => g.h === tid || g.a === tid); }
 function simNextGame(L) {
   if (L.phase === 'playoffs') return simPlayoffDay(L);
   let guard = 0;
   while (L.phase === 'regular' && guard++ < 30) { const mine = userPlaysOn(L, L.day); simDay(L); if (mine) break; }
 }
 // Arcade games that count: first sim ahead to the day of your next game, then play it in the arcade, then that day is simmed with your game's result taken from the arcade.
-function prepArcade(L) {
-  if (L.phase === 'regular') { let guard = 0; while (L.phase === 'regular' && !userPlaysOn(L, L.day) && guard++ < 30) simDay(L); if (L.phase !== 'regular') return prepArcade(L); const g = (L.schedule[L.day] || []).find(x => !x.done && (x.h === L.user || x.a === L.user)); return g ? { h: g.h, a: g.a } : null; }
-  if (L.phase === 'playoffs') { const rd = curRound(L), s = rd && rd.series.find(x => x.winner == null && (x.h === L.user || x.a === L.user)); if (!s) return null;
+// tid: the team you play for (your GM team by default; career mode passes your player's team). each(L) runs after every simmed day (career mode keeps its feed up to date).
+function prepArcade(L, tid, each) {
+  if (tid == null) tid = L.user;
+  if (L.phase === 'regular') { let guard = 0; while (L.phase === 'regular' && !userPlaysOn(L, L.day, tid) && guard++ < 30) { simDay(L); if (each) each(L); } if (L.phase !== 'regular') return prepArcade(L, tid, each); const g = (L.schedule[L.day] || []).find(x => !x.done && (x.h === tid || x.a === tid)); return g ? { h: g.h, a: g.a } : null; }
+  if (L.phase === 'playoffs') { const rd = curRound(L), s = rd && rd.series.find(x => x.winner == null && (x.h === tid || x.a === tid)); if (!s) return null;
     const pat = homePattern(s.len, rd.name === 'NBA Finals' && rules(L.year).finals232), high = pat[s.games.length] === 'H'; return { h: high ? s.h : s.a, a: high ? s.a : s.h, playoff: true }; }
   return null;
 }
@@ -5329,6 +5335,14 @@ function nextGame(L) {
   }
 }
 // Is your team still in the playoffs (seeded, and not knocked out)?
+// Arcade games in career mode: sim ahead to your team's next game, play it in the arcade as your player, then the day is simmed with the arcade result.
+function arcPrep(L) {
+  const t = team(L), p = me(L); if (t == null || !p || L.career.done) return null;
+  if (L.phase === 'playoffs' && !alive(L)) return null;
+  const g = H.prepArcade(L, t, watch); if (!g || L.career.done || team(L) !== t) return null;
+  return Object.assign({ tid: t, pid: p.id }, g);
+}
+function arcFinish(L, res) { L._arc = res; try { nextGame(L); } finally { L._arc = null; } }
 function alive(L) {
   const P = L.playoffs, t = team(L); if (L.phase !== 'playoffs' || !P || t == null) return false;
   if (!Object.values(P.seeds || {}).some(a => a.includes(t))) return false;
@@ -6001,7 +6015,7 @@ function rankAmong(L, key) {
 function earnings(L) { const e = L.career.earn || {}; return Object.values(e).reduce((a, b) => a + b, 0); }
 const API = { earnings, nextDraftYear, careerContinue, gmJobs, careerToGM, careerSummary, alive, powerOk, askToTrade, takePower, passPower, powerStatus, judgePower, alertMe, dismiss, acceptBuyout, declineBuyout, trainingSoFar, goalState, nextMilestones, takeDeal, passDeals, realCountry, countryList, contractOpen, chooseOffer, testMarket, autoSign, raiseOk, askRaise, holdOut, endHoldout, coachName, relWord, askOk, ask, TRADE_PREF, requestTrade, withdrawTrade, tryTrade,
   legacy, aroundMe, LEGACY_NAME, legends, olympicSummers, olympicsOpen, olympics, country, NONE, SK, SK_NAME, SK_W, SK_BASE, HT, WT, htText, TIERS, questions, answerOpts, buildCreated, draftYears, realClass, careerNew, me, team, feed,
-  onGame, startSeason, simDays, nextGame, simWeek, simRegular, simPlayoffs, startDraft, runDraft, mockSlot, nextSeason, retire, setFocus, setExtra, setSummer,
+  onGame, startSeason, simDays, nextGame, arcPrep, arcFinish, simWeek, simRegular, simPlayoffs, startDraft, runDraft, mockSlot, nextSeason, retire, setFocus, setExtra, setSummer,
   FOCUS, FOCUS_TXT, SUMMER, role, seasonLine, totals, rankAmong, skills, watch, ensureTeam, ordinal, recalc, ovrFrom, devOf };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.HC = API;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -6109,6 +6123,7 @@ const ARC = (() => {
       this.k = 720 / this.qsec;
       this.setKit(0, 'home');   // each game second stands for this many real-game seconds (energy, minutes)
       this.autoSub = [true, true]; this.autoDef = o.autoDef !== false;
+      this.lock = o.lock || null;   // career mode: the id of your player. You control only him; your coach makes the subs.
       this.T.forEach(T => { const used = new Set(); T.P.concat(T.B).forEach(pl => { let n = pl.p.num != null ? +pl.p.num : null, k = 0; while (n == null || used.has(n)) { const hv = Math.abs(Math.sin((pl.p.id || pl.i + 1) * 12.9898 + k++ * 78.233)) * 43758.5453; n = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 30, 31, 32, 33, 34, 35, 40, 41, 42, 44, 45, 50, 52, 54, 55][Math.floor((hv % 1) * 37)]; } used.add(n); pl.num = n; }); });
       this.q = 1; this.clock = this.qsec; this.shot = 24; this.poss = 0; this.state = 'inbound'; this.wait = 1.2;
       this.ball = { x: 47, y: 25, z: 4, holder: null, flight: null, lastPasser: null };
@@ -6155,7 +6170,7 @@ const ARC = (() => {
     setupInbound(side, start, afterMake) {
       for (const p0 of this.all()) { p0.screen = null; p0.cut = null; } this.swapT = this.scrT = null;
       this.poss = side; this.shot = 24; this.state = 'inbound'; this.wait = start ? 1.2 : 0.9; this.fcSide = side; this.frontcourt = false; this.backT = 0;
-      this.deadInb = !afterMake; const sn0 = this.subN || 0; if (!afterMake) this.deadBall(); if ((this.subN || 0) !== sn0) this.wait += 1.4;   // no subs after a made basket   // a moment to read who checked in
+      this.deadInb = !afterMake; const sn0 = this.subN || 0; if (!afterMake) this.deadBall(); else if (this.benched()) this.autoSubs(this.user);   // career mode: your coach can wave you back in after a basket too, so you don't sit for long if ((this.subN || 0) !== sn0) this.wait += 1.4;   // no subs after a made basket   // a moment to read who checked in
       const own = this.hoopOf(1 - side), d = this.dir(side);
       const put = (pl, x, y, oob) => { pl.z = 0; pl.vz = 0; if (start) { pl.x = x; pl.y = y; pl.goTo = null; if (oob) pl.oob = true; } else pl.goTo = { x, y, oob: !!oob }; };
       this.T[side].P.forEach((pl, i) => put(pl, own.x + d * (8 + i * 6), 10 + i * 7));
@@ -6176,11 +6191,23 @@ const ARC = (() => {
     pickCtrl(force) {
       if (this.user == null) return;
       const me = this.T[this.user];
+      if (this.lock) { this.ctrl[this.user] = this.lockPl(); return; }   // career mode: always your player (nobody while he sits)
       if (this.poss === this.user && this.ball.holder && this.ball.holder.side === this.user) { this.ctrl[this.user] = this.ball.holder; return; }
       const cur = this.ctrl[this.user];   // on defense you keep the man you have; you only switch with the Switch button, when your team gets the ball, or when a shot goes up (ctrlToRim)
       if (!cur || cur.side !== this.user || !me.P.includes(cur)) this.ctrl[this.user] = me.P.slice().sort((a, b) => dist(a, this.ball) - dist(b, this.ball))[0];
     }
-    ctrlToRim(shooterSide) { if (this.user == null || shooterSide === this.user) return; const h = this.hoopOf(shooterSide); this.ctrl[this.user] = this.T[this.user].P.slice().sort((a, b) => dist(a, h) - dist(b, h))[0];
+    // career mode: your player on the floor, or null while he's on the bench
+    lockPl() { return this.lock && this.user != null ? this.T[this.user].P.find(pl => pl.p.id === this.lock) || null : null; }
+    benched() { return !!this.lock && this.user != null && !this.over && !this.lockPl(); }
+    // career mode: call for the ball. A teammate who has it passes to you; during an inbound you become the one it's thrown to.
+    callForBall(me) {
+      const hb = this.ball.holder, T = this.T[me.side];
+      if (!me || !hb || hb.side !== me.side || hb === me || (this.callCd || 0) > 0) return false;
+      if (this.state === 'inbound') { if (!hb.oob) return false; T.handler = me; this.say(`${short(me.p)} calls for it`, 0.9); this.callCd = 0.5; return true; }
+      if (this.state !== 'live' || hb.oob || hb.shooting || hb.z > 0 || (hb.anim && hb.anim.k === 'fall')) return false;
+      this.callCd = 0.6; this.pass(hb, me); this.say(`${short(hb.p)} gives it up to ${short(me.p)}`, 0.9); return true;
+    }
+    ctrlToRim(shooterSide) { if (this.user == null || shooterSide === this.user || this.lock) return; const h = this.hoopOf(shooterSide); this.ctrl[this.user] = this.T[this.user].P.slice().sort((a, b) => dist(a, h) - dist(b, h))[0];
     }
     // Man-to-man matchups by position: guards on guards, forwards on forwards, bigs on bigs (height breaks ties).
     // Worked out again whenever either lineup changes.
@@ -6195,7 +6222,7 @@ const ARC = (() => {
       return T.marks.get(pl) || O[pl.i];
     }
     switchDef() {
-      if (this.user == null || this.poss === this.user) return;
+      if (this.user == null || this.poss === this.user || this.lock) return;
       const me = this.T[this.user].P, cur = this.ctrl[this.user];
       const order = me.slice().sort((a, b) => dist(a, this.ball) - dist(b, this.ball));
       this.ctrl[this.user] = order[0] !== cur ? order[0] : order[1];
@@ -6213,7 +6240,8 @@ const ARC = (() => {
         if (this.wait <= 0) { const side = this.madeBy; this.madeBy = null; if (this.pendFT) { const P = this.pendFT; this.pendFT = null; const m = this.msg; this.foulShot(P.pl, P.n, false, true); this.msg = m; this.msgT = Math.max(this.msgT, 1.5); } else this.setupInbound(1 - side, false, true); }
         return;
       }
-      if (this.state === 'inbound') { this.wait -= dt; this.moveAll(dt, inp); const hb = this.ball.holder; if (hb) { this.ball.x = hb.x + this.dir(hb.side) * 0.8; this.ball.y = hb.y + 0.4; this.ball.z = hb.oob ? 6 : 3.5; } if (hb && hb.goTo) { if (this.wait > 0) { this.inT = 0; } else { this.inT = (this.inT || 0) + dt; if (this.inT < 4) return; hb.x = hb.goTo.x; hb.y = hb.goTo.y; if (hb.goTo.oob) hb.oob = true; hb.goTo = null; } } if (this.wait <= 0) { this.inT = 0; if (hb && hb.oob) this.pass(hb, this.T[hb.side].handler && this.T[hb.side].P.includes(this.T[hb.side].handler) ? this.T[hb.side].handler : this.T[hb.side].P[0]); else this.state = 'live'; } return; }
+      if (this.callCd > 0) this.callCd = Math.max(0, this.callCd - dt);
+      if (this.state === 'inbound') { if (this.lock && inp.call && this.poss === this.user && this.ctrl[this.user]) this.callForBall(this.ctrl[this.user]); this.wait -= dt; this.moveAll(dt, inp); const hb = this.ball.holder; if (hb) { this.ball.x = hb.x + this.dir(hb.side) * 0.8; this.ball.y = hb.y + 0.4; this.ball.z = hb.oob ? 6 : 3.5; } if (hb && hb.goTo) { if (this.wait > 0) { this.inT = 0; } else { this.inT = (this.inT || 0) + dt; if (this.inT < 4) return; hb.x = hb.goTo.x; hb.y = hb.goTo.y; if (hb.goTo.oob) hb.oob = true; hb.goTo = null; } } if (this.wait <= 0) { this.inT = 0; if (hb && hb.oob) this.pass(hb, this.T[hb.side].handler && this.T[hb.side].P.includes(this.T[hb.side].handler) ? this.T[hb.side].handler : this.T[hb.side].P[0]); else this.state = 'live'; } return; }
       if (this.state === 'break') { this.wait -= dt; if (this.wait <= 0) this.nextQuarter(); return; }
       if (this.state === 'ft') return this.ftStep(dt, inp);
       // clocks run while the ball is live
@@ -6534,6 +6562,8 @@ const ARC = (() => {
           if (inp.hesi) this.dribbleMove(me, 'hesi', me.hand);
           if (inp.spin) this.dribbleMove(me, 'spin', me.hand);
           if (inp.step) this.dribbleMove(me, 'step', me.hand);
+        } else if (this.lock && this.poss === user && me) {
+          if (inp.call) this.callForBall(me);
         } else if (this.poss !== user && me) {
           if (inp.switch) this.switchDef();
           if (inp.charge) this.takeCharge(me);
@@ -6668,16 +6698,17 @@ const ARC = (() => {
         const c = T.P[4]; c.x = 47 + d * 1.3; c.y = HY;
         T.P.slice(0, 4).forEach((pl, i) => { pl.x = 47 + d * Math.abs(spots[i][0]) * (i < 2 ? 1 : -1); pl.y = HY + spots[i][1] + (side ? 1.5 : -1.5); });
         // jump-ball AI: the computer's center jumps around the right moment
-        c.jumpAt = side === this.user ? null : 0.6 + 19 / G_ACC - 0.15 + rnd(-0.28, 0.28);
+        c.jumpAt = side === this.user && (!this.lock || c.p.id === this.lock) ? null : 0.6 + 19 / G_ACC - 0.15 + rnd(-0.28, 0.28);
       });
-      if (this.user != null) { this.ctrl[this.user] = this.T[this.user].P[4]; this.say(this.q > 4 ? 'Overtime jump ball! Tap JUMP as the ball comes down' : 'Jump ball! Tap JUMP as the ball comes down', 2.6); }
+      if (this.lock) { this.pickCtrl(); if (this.user != null && this.ctrl[this.user] === this.T[this.user].P[4]) this.say(this.q > 4 ? 'Overtime jump ball! Tap JUMP as the ball comes down' : 'Jump ball! Tap JUMP as the ball comes down', 2.6); }
+      else if (this.user != null) { this.ctrl[this.user] = this.T[this.user].P[4]; this.say(this.q > 4 ? 'Overtime jump ball! Tap JUMP as the ball comes down' : 'Jump ball! Tap JUMP as the ball comes down', 2.6); }
     }
     jumpStep(dt, inp) {
       this.jt += dt; const b = this.ball, TOSS = 0.6;
       if (this.jt >= TOSS && b.vz === 0 && b.z === 4) b.vz = 19;
       if (this.jt >= TOSS) { b.z += b.vz * dt; b.vz -= G_ACC * dt; if (b.z < 0) b.z = 0; }
       for (const T of this.T) { const c = T.P[4];
-        const userC = this.user != null && c.side === this.user;
+        const userC = this.user != null && c.side === this.user && (!this.lock || c.p.id === this.lock);
         if (!c.jumped && ((userC && (inp.jump || inp.shootDown)) || (!userC && c.jumpAt != null && this.jt >= c.jumpAt))) { c.jumped = this.jt; c.vz = 13 + c.r.reb * 2; c.z = 0.01; }
         if (c.z > 0 || c.vz > 0) { c.z += c.vz * dt; c.vz -= G_ACC * dt; if (c.z <= 0) { c.z = 0; c.vz = 0; } }
       }
@@ -6730,8 +6761,11 @@ const ARC = (() => {
       for (let slot = 0; slot < 5; slot++) {
         const pl = T.P[slot]; let best = -1, bs = -1;
         const back = T.B.findIndex(b => b.starter && b.home === slot && !b.fouledOut && b.en >= 0.9);
+        // career mode: your player plays deeper into his tank (out below 50%) and comes back as soon as he's at 85%, whoever is in his spot
+        const mine = this.lock && side === this.user ? T.B.findIndex(b => b.p.id === this.lock && b.home === slot && !b.fouledOut && b.en >= 0.85) : -1;
+        if (mine >= 0) { this.sub(side, slot, mine); continue; }
         if (back >= 0 && !pl.starter && pl.en < 0.9) { this.sub(side, slot, back); continue; }
-        if (!(pl.fouledOut || pl.en < 0.62)) continue;
+        if (!(pl.fouledOut || pl.en < (this.lock && side === this.user && pl.p.id === this.lock ? 0.5 : 0.62))) continue;
         T.B.forEach((b, bi) => { if (b.fouledOut || b.en < Math.max(0.8, pl.en + 0.2)) return; const v = (b.p.ovr || 50) * b.en + (grp(b.p.pos) === grp(pl.p.pos) ? 8 : 0); if (v > bs) { bs = v; best = bi; } });
         if (best >= 0) this.sub(side, slot, best);
       }
@@ -6773,7 +6807,7 @@ const ARC = (() => {
     deadBall() {
       for (const q of (this.subQ || [])) { const T = this.T[q.side], slot = T.P.indexOf(q.out), bi = T.B.indexOf(q.inn); if (slot >= 0 && bi >= 0) this.sub(q.side, slot, bi); }
       this.subQ = [];
-      for (const side of [0, 1]) if (this.user !== side || this.autoSub[side] || this.T[side].P.some(p => p.fouledOut)) this.autoSubs(side); }
+      for (const side of [0, 1]) if (this.user !== side || this.autoSub[side] || this.lock || this.T[side].P.some(p => p.fouledOut)) this.autoSubs(side); }
     /* ----- ball-handler moves ----- */
     // crossover / hesitation / spin / step-back: beat the man guarding you. Better handlers and quicker players win more often.
     dribbleMove(pl, kind, dir) {
@@ -6895,15 +6929,19 @@ const ARC = (() => {
     }
     const tipSeen = { off: 0, def: 0, jump: 0 }; let tipT = 0;
     const TIPS = { off: ['Hold Shoot and let go at the top of the jump. A quick tap is a pump fake.', 'Tap Pass to pass toward the stick; hold it for a lob. Lob to a dunker near the rim for an alley-oop.', 'Tap Cross for a crossover; hold it to hesitate. Tap Step for a step-back; hold it to spin.'],
-      def: ['Tap Steal to swipe at the ball. Tap Block to jump.', 'Charge: plant your feet in the driver\'s path. Switch: take the defender nearest the ball.'], jump: ['Jump ball! Tap Block (or tap the right side) just before the ball peaks.'] };
+      def: ['Tap Steal to swipe at the ball. Tap Block to jump.', 'Charge: plant your feet in the driver\'s path. Switch: take the defender nearest the ball.'],
+      offb: ['A teammate has the ball. Get open, then tap Call for pass (or tap the right side) and he throws it to you.'], ldef: ['You guard your man. Tap Steal to swipe at the ball, Block to jump, Charge to plant your feet.'], jump: ['Jump ball! Tap Block (or tap the right side) just before the ball peaks.'] };
     // the right-side pad: four buttons in a diamond, like a controller's face buttons
     const PADS = { off: [['top', 'step', 'Step'], ['left', 'cross', 'Cross'], ['right', 'shoot', 'Shoot'], ['bottom', 'pass', 'Pass']],
-      def: [['top', 'block', 'Block'], ['left', 'steal', 'Steal'], ['right', 'charge', 'Charge'], ['bottom', 'switch', 'Switch']] };
+      def: [['top', 'block', 'Block'], ['left', 'steal', 'Steal'], ['right', 'charge', 'Charge'], ['bottom', 'switch', 'Switch']],
+      // career mode: a teammate has the ball, so the pad is one big button to call for it; on defense there's no Switch (you only play your man)
+      offb: [['call', 'call', 'Call for<br>pass']], ldef: [['top', 'block', 'Block'], ['left', 'steal', 'Steal'], ['right', 'charge', 'Charge']], bench: [] };
     function setButtons() {
-      const off = game.user != null && game.poss === game.user && game.state !== 'jump', m = game.over ? 'end' : game.state === 'jump' ? 'jump' : off ? 'off' : 'def';
+      const off = game.user != null && game.poss === game.user && game.state !== 'jump', me = game.user != null ? game.ctrl[game.user] : null;
+      const m = game.over ? 'end' : game.benched() ? 'bench' : game.state === 'jump' ? 'jump' : off ? (game.lock && game.ball.holder !== me ? 'offb' : 'off') : game.lock ? 'ldef' : 'def';
       if (m === mode) return; mode = m;
-      pad.innerHTML = m === 'end' ? '' : (PADS[m === 'jump' ? 'def' : m]).map(([pos, b, label]) => `<button class="pb ${pos}" data-b="${b}">${label}</button>`).join('');
-      if (showTips && TIPS[m] && tipSeen[m] < TIPS[m].length) { tipEl.textContent = TIPS[m][tipSeen[m]++]; tipEl.classList.add('on'); tipT = 6; }
+      pad.innerHTML = m === 'end' ? '' : m === 'bench' ? '<div class="pbench">On the bench<small>Your coach is resting you. You check back in at a dead ball.</small></div>' : (PADS[m === 'jump' ? (game.lock ? 'ldef' : 'def') : m]).map(([pos, b, label]) => `<button class="pb ${pos}" data-b="${b}">${label}</button>`).join('');
+      if (showTips && TIPS[m] && tipSeen[m] < TIPS[m].length && !(m === 'jump' && game.lock && me !== game.T[game.user].P[4])) { tipEl.textContent = TIPS[m][tipSeen[m]++]; tipEl.classList.add('on'); tipT = 6; }
     }
     // ratings on a 1-10 scale (half points), for the player card and the substitution screen
     const r10 = v => Math.round(clamp(v, 0.5, 10) * 2) / 2;
@@ -6941,10 +6979,11 @@ const ARC = (() => {
     /* presses: every touch on the right (a pad button or a swipe anywhere) becomes one of these, resolved by hold time and direction */
     const presses = {};
     const offMode = () => mode === 'off';
-    function pressDown(id, b, x, y) { presses[id] = { b, t0: performance.now(), x, y, fired: false, kind: null }; if (b === 'block') edge.jump = true; if (b === 'steal') edge.steal = true; if (b === 'charge') edge.charge = true; if (b === 'switch') edge.switch = true; if (b && mode === 'jump') edge.jump = true; }
+    function pressDown(id, b, x, y) { presses[id] = { b, t0: performance.now(), x, y, fired: false, kind: null }; if (b === 'block') edge.jump = true; if (b === 'steal') edge.steal = true; if (b === 'charge') edge.charge = true; if (b === 'switch') edge.switch = true; if (b === 'call') edge.call = true; if (b && mode === 'jump') edge.jump = true; }
     function pressMove(id, x, y) {
       const P = presses[id]; if (!P || P.b || P.kind) return; const dx = x - P.x, dy = y - P.y; if (Math.hypot(dx, dy) < 26) return;
       P.kind = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'); P.tk = performance.now();
+      if (mode === 'offb') { edge.call = true; P.fired = true; return; }
       if (!offMode()) { if (P.kind === 'up' || mode === 'jump') edge.jump = true; else edge.steal = true; P.fired = true; }
     }
     function holdCheck(now) {   // runs every frame: hold-to-act controls
@@ -6958,6 +6997,7 @@ const ARC = (() => {
     function pressUp(id) {
       const P = presses[id]; delete presses[id]; if (!P) return; const held = performance.now() - P.t0;
       if (mode === 'jump') { if (!P.b && !P.kind) edge.jump = true; return; }
+      if (mode === 'offb') { if (!P.b && !P.kind) edge.call = true; return; }
       if (!offMode()) { if (!P.b && !P.kind) edge.switch = true; return; }
       const sh = P.b === 'shoot' || P.kind === 'down', cr = P.b === 'cross' || P.kind === 'left' || P.kind === 'right';
       if (sh) { if (P.fired === 'shot') edge.shootUp = true; else edge.pump = true; return; }
@@ -6997,7 +7037,7 @@ const ARC = (() => {
       if (k === 'p' || k === 'escape') { paused ? resume() : pause(); return; }
       if (paused) return;
       if (k === 'j') pressDown('kj', mode === 'off' ? 'shoot' : 'block');
-      if (k === 'k') pressDown('kk', mode === 'off' ? 'pass' : 'steal');
+      if (k === 'k') pressDown('kk', mode === 'off' ? 'pass' : mode === 'offb' ? 'call' : 'steal');
       if (k === 'q') edge.cross = -1; if (k === 'e') edge.cross = 1; if (k === 'h') edge.hesi = true; if (k === 'f') edge.step = true; if (k === 'r') edge.spin = true;
       if (k === 'l') edge.switch = true; if (k === 'c') edge.charge = true; if (k === ' ') edge.jump = true;
     };
@@ -7049,9 +7089,9 @@ const ARC = (() => {
     function resume() { paused = false; subSel = null; subMsg = ''; if (menu) { menu.remove(); menu = null; } }
     const CTRL = [['Offense', null, null], ['Move', 'Drag on the left side', 'Arrows / WASD'], ['Pass', 'Tap Pass (or tap the right side)', 'Tap K'], ['Lob pass', 'Hold Pass (or hold the right side)', 'Hold K'],
       ['Shoot', 'Hold Shoot or swipe down and hold; let go at the top', 'Hold J'], ['Pump fake', 'Quick tap of Shoot, or swipe down and let go', 'Tap J'], ['Crossover / switch hands', 'Tap Cross, or swipe left/right', 'Q / E'],
-      ['Hesitation', 'Hold Cross, or swipe and hold left/right', 'H'], ['Step-back', 'Tap Step', 'F'], ['Spin move', 'Hold Step, or swipe up (when guarded)', 'R'],
+      ['Hesitation', 'Hold Cross, or swipe and hold left/right', 'H'], ['Step-back', 'Tap Step', 'F'], ['Spin move', 'Hold Step, or swipe up (when guarded)', 'R'], ['Call for pass (career games)', 'When a teammate has the ball: tap Call for pass (or tap the right side)', 'K'],
       ['Defense', null, null], ['Move', 'Drag on the left side', 'Arrows / WASD'], ['Steal', 'Tap Steal, or swipe left/right/down', 'K'], ['Block / contest', 'Tap Block, or swipe up', 'Space or J'], ['Take a charge', 'Tap Charge in the driver\'s path', 'C'],
-      ['Switch player', 'Tap Switch (or tap the right side)', 'L'], ['Jump ball', 'Tap Block just before the ball peaks', 'Space'], ['Pause', 'II button', 'P or Esc']];
+      ['Switch player', 'Tap Switch (or tap the right side). Not in career games: you only play your man', 'L'], ['Jump ball', 'Tap Block just before the ball peaks', 'Space'], ['Pause', 'II button', 'P or Esc']];
     const COLS = ['LAY', 'DNK', 'MID', '3PT', 'FTS', 'DRB', 'PAS', 'REB', 'DEF', 'STL', 'BLK', 'SPD'];
     const mmss = sec => { const m2 = Math.floor(sec / 60), s2 = Math.floor(sec % 60); return m2 + ':' + String(s2).padStart(2, '0'); };
     function subRows(T, list, bench) {
@@ -7072,14 +7112,14 @@ const ARC = (() => {
             else if (v === 'prev' || v === 'next') { subSide = 1 - subSide; subSel = null; subMsg = ''; }
             else if (v === 'cs0' || v === 'cs1') chartSide = +v[2];
             else if (v === 'bs0' || v === 'bs1') boxSide = +v[2];
-            else if (v === 'auto') { if (game.user != null) game.autoSub[game.user] = !game.autoSub[game.user]; }
+            else if (v === 'auto') { if (game.user != null && !game.lock) game.autoSub[game.user] = !game.autoSub[game.user]; }
             else if (v === 'tips') { showTips = !showTips; if (!showTips) tipEl.classList.remove('on'); }
             else if (v === 'snd') { SFX.set(!SFX.on); SFX.init(); }
             else if (v === 'autod') { game.autoDef = !game.autoDef; try { localStorage.setItem('arcAutoD', game.autoDef ? 'on' : 'off'); } catch (e2) {} }
             else if (v === 'cam') { camFar = !camFar; try { localStorage.setItem('arcCam', camFar ? 'far' : 'close'); } catch (e2) {} size(); }
             else { tab = v; toMsg = ''; }
             return renderMenu(); }
-          const r = e.target.closest('[data-sub]'); if (r && subSide === game.user) { const k = +r.dataset.sub.slice(1);
+          const r = e.target.closest('[data-sub]'); if (r && subSide === game.user && !game.lock) { const k = +r.dataset.sub.slice(1);
             if (r.dataset.sub[0] === 's') { subSel = subSel === k ? null : k; subMsg = subSel == null ? '' : `Now tap a bench player to bring in for ${game.T[subSide].P[k].p.name}.`; }
             else if (subSel != null) { const out = game.T[subSide].P[subSel].p.name, inn = game.T[subSide].B[k].p.name, r = game.reqSub(subSide, subSel, k); subMsg = r.err || (r.now ? `${inn} checks in for ${out}.` : `${inn} will check in for ${out} at the next dead ball.`); subSel = null; cardKey = ''; }
             else subMsg = 'Tap a starter first, then the bench player to bring in.';
@@ -7094,11 +7134,11 @@ const ARC = (() => {
       else if (tab === 'pbp') body = `<div class="scroll">${pbpList()}</div>`;
       else if (tab === 'controls') body = `<table class="ctl">${CTRL.map(([a, b2, c]) => b2 == null ? `<tr class="h"><th>${a}</th><th>Touch</th><th>Keyboard</th></tr>` : `<tr><td>${a}</td><td>${b2}</td><td>${c}</td></tr>`).join('')}</table>`;
       else if (tab === 'subs') body = `<div class="subhead"><button data-m="prev">◀</button><b>${T.side === game.user ? 'Your team' : 'Opponent'} · ${T.abbr}</b><button data-m="next">▶</button></div>
-        <p class="note">${T.side === game.user ? (subMsg || 'Tap a starter, then a bench player to swap them. Energy drops while a player is on the floor (faster when he runs hard) and comes back on the bench. Tired players are slower and miss more.') : 'The other coach makes his own changes.'}</p>
+        <p class="note">${T.side === game.user && game.lock ? 'You play one player: your coach makes the changes. He rests you when you get tired and puts you back in when you have your legs.' : T.side === game.user ? (subMsg || 'Tap a starter, then a bench player to swap them. Energy drops while a player is on the floor (faster when he runs hard) and comes back on the bench. Tired players are slower and miss more.') : 'The other coach makes his own changes.'}</p>
         <div class="scroll"><table class="subs"><tr class="h"><th colspan="2">Starters</th><th>Energy</th><th>MIN</th><th>PTS</th><th>FLS</th>${COLS.map(c => `<th>${c}</th>`).join('')}</tr>${subRows(T, T.P, false)}
         <tr class="h"><th colspan="2">Bench</th><th>Energy</th><th>MIN</th><th>PTS</th><th>FLS</th>${COLS.map(c => `<th>${c}</th>`).join('')}</tr>${T.B.length ? subRows(T, T.B, true) : '<tr><td colspan="18">No bench players.</td></tr>'}</table></div>`;
       else body = `<div class="set"><button data-m="snd">Sound: <b>${SFX.on ? 'On' : 'Off'}</b></button><button data-m="autod">Auto defense: <b>${game.autoDef ? 'On' : 'Off'}</b></button><p class="note">On: your defender guards his man by himself until you move him. You still jump, block and steal.</p><button data-m="cam">Camera: <b>${camFar ? 'Full court' : 'Close'}</b></button><p class="note">Full court zooms out so you can see the whole floor, like the original arcade view.</p>
-        <button data-m="auto">Auto substitutions for your team: <b>${game.user == null || game.autoSub[game.user] ? 'On' : 'Off'}</b></button><p class="note">On: your coach rests tired players and brings starters back at dead balls. Off: you make every change yourself (fouled-out players still come out).</p>
+        ${game.lock ? '' : `<button data-m="auto">Auto substitutions for your team: <b>${game.user == null || game.autoSub[game.user] ? 'On' : 'Off'}</b></button>`}<p class="note"${game.lock ? ' hidden' : ''}>On: your coach rests tired players and brings starters back at dead balls. Off: you make every change yourself (fouled-out players still come out).</p>
         <button data-m="tips">Control tips: <b>${showTips ? 'On' : 'Off'}</b></button></div>`;
       const left = game.user != null ? game.timeouts[game.user] : 0;
       menu.innerHTML = `<div class="mh">PAUSED</div><div class="mb"><div class="tabs">${game.user != null ? `<button data-m="timeout" class="to"${left > 0 ? '' : ' disabled'}>Call Timeout (${left})</button>` : ''}${TABS.map(([k2, n]) => `<button data-m="${k2}" class="${tab === k2 ? 'on' : ''}">${n}</button>`).join('')}</div><div class="pane">${body}</div></div>
@@ -7147,6 +7187,7 @@ const ARC = (() => {
         const I = Object.assign({}, inp, edge); if (kx || ky) { I.jx = kx; I.jy = ky; }
         for (const k in edge) delete edge[k];
         game.step(dt, I);
+        if (game.benched()) for (let k3 = 0; k3 < 2; k3++) game.step(dt, {});   // career mode: your bench stretch runs at triple speed
         if (tipT > 0) { tipT -= dt; if (tipT <= 0) tipEl.classList.remove('on'); }
       }
       if (!paused) sounds(dt); draw(); hud(); setButtons(); updCard();
@@ -7699,7 +7740,7 @@ const ARC = (() => {
   // Start a game in a full-screen layer. opts: { home, away (team objects with players), year, qsec, onExit }
   function start(opts) {
     const root = document.createElement('div'); root.className = 'arc-root'; document.body.appendChild(root);
-    const game = new Game({ teams: [opts.home, opts.away], year: opts.year, qsec: opts.qsec, user: (() => { try { return !opts.real && localStorage.getItem('arcCtl') === 'cpu' ? null : (opts.userSide || 0); } catch (e) { return opts.userSide || 0; } })(), diff: (() => { try { const v = localStorage.getItem('arcDiff'); return v == null ? 1 : +v; } catch (e) { return 1; } })(), autoDef: (() => { try { return localStorage.getItem('arcAutoD') !== 'off'; } catch (e) { return true; } })() });
+    const game = new Game({ teams: [opts.home, opts.away], year: opts.year, qsec: opts.qsec, user: (() => { try { return !opts.real && localStorage.getItem('arcCtl') === 'cpu' ? null : (opts.userSide || 0); } catch (e) { return opts.userSide || 0; } })(), diff: (() => { try { const v = localStorage.getItem('arcDiff'); return v == null ? 1 : +v; } catch (e) { return 1; } })(), autoDef: (() => { try { return localStorage.getItem('arcAutoD') !== 'off'; } catch (e) { return true; } })(), lock: opts.lock || null });
     game.real = !!opts.real; game.youSide = opts.userSide || 0;
     const v = View(root, game, how => { if (how === 'again' && !opts.real) start(opts); else if (opts.onExit) opts.onExit(game); });
     if (typeof window !== 'undefined') window.__arcGame = game;   // for automated tests
@@ -7772,6 +7813,7 @@ const HELP = [
 <li><b>Tips</b>: control tips show in your first arcade game only (Settings → Control tips to turn them back on). After a basket, +1/+2/+3 floats over the rim in the scoring team's color.</li>
 <li><b>Crossover</b>: tap Cross and your ball handler jabs about 3 feet to the other side and bursts out of it, guarded or not. Against a close defender it works about half the time (better handlers more often): he bites the wrong way and is frozen for a moment, and once in a while he ends up on the floor. A failed cross can get stripped.</li>
 <li><b>Game setup</b> (on the matchup screen): Difficulty — Rookie (your shots fall more, a wider green window, the computer's shots fall less and its hands are slower), Pro (even), All-Star (the other way); quarter length; and Control — You vs CPU, or CPU vs CPU to watch the game play itself. Your choices are remembered.</li>
+<li><b>Career mode</b>: you can play your career games in the arcade too, as your player only, with a Call for pass button. See <a data-act="helpGo" data-id="career">Player career mode</a>.</li>
 <li><b>Play your real games</b>: on the Office tab, next to Sim next game, tap <b>Play it in arcade</b> (playoffs too). The arcade score decides who wins and roughly by how much; the sim engine then builds a full-length NBA box score that leans on what each player did in your game (minutes, points, threes, free throws, rebounds, assists, steals, blocks, turnovers), and that is what goes into the standings and the stat history. Any difficulty counts. Quit partway (Pause → Sim / Quit) and the rest of the game is simmed, weighted by how much you played.</li>
 <li><b>Dead balls</b>: after a foul the call stays on screen (who fouled, team foul count or shots) while everyone jogs to the inbound spot or lines up on the lane; nobody teleports. After every quarter a break screen shows the score, line score, team stats, team fouls for the quarter, biggest lead, timeouts and top performers until you tap Start.</li>
 <li><b>Player looks</b>: arcade players get a random skin tone and hair color. To change one, open the Roster tab, tap the player, and pick under Arcade look (Random puts it back).</li>
@@ -7939,7 +7981,15 @@ const HELP = [
 <p><b>Olympics.</b> From 1992, every four years (Tokyo in 2021). Your hometown decides your country: Team USA takes about the best twelve Americans; other countries have to qualify first, then want any NBA player. Play for a shot at a medal (with a small injury risk) or rest. Medals show on your record but don't count toward legacy. A real player plays for his own country if he's on the international list (Dirk for Germany, Luka for Slovenia); you can change it on the setup screen.</p>
 <p><b>Retiring.</b> After any season you can retire from the Career tab. A serious injury, old age (34 and up) or falling below a playable level can also end your career for you. Retired players go into the Hall of Fame race four years later.</p>
 <p><b>After you retire.</b> The retired screen offers three ways forward. <b>Play a new player</b> in the same league: he enters the next draft (right away if the season just ended; otherwise the league plays on to get there), and your earlier players stay in the record books and in "Your players in this league". <b>Become a general manager</b>: pick from your old team and the three teams with the worst records; the league turns into a GM league with you running that team (it replaces any GM league you had saved). Or <b>start over</b> with a new league.</p>
-<p><b>Coming later:</b> playing your games in arcade mode.</p>`},
+<p><b>Arcade games.</b> During the season and the playoffs, tap <b>Play it in arcade</b> on the Career tab to play your team's next game yourself. You are only your player: the stick moves him, and your teammates and the coach are the computer.</p>
+<ul>
+<li><b>With the ball</b>: the normal offense pad (Shoot, Pass, Cross, Step).</li>
+<li><b>When a teammate has it</b>: the pad turns into one big <b>Call for pass</b> button (or tap the right side; K on a keyboard). If he isn't in the air or shooting, he throws it to you right away. During an inbound, calling makes you the one it's thrown to. Helps: you get the touches. Hurts: call while you're covered and the pass can be picked off.</li>
+<li><b>On defense</b>: you guard your man; there is no Switch button. Steal, Block and Charge work as usual.</li>
+<li><b>Jump ball</b>: you only jump if you're the center; otherwise your center jumps for you.</li>
+<li><b>Subs</b>: you always start. Your coach makes every change: he rests you when you tire and sends you back in at a dead ball once you have your legs. While you sit, the game runs at triple speed so you're back quickly. You can't make subs or turn off auto subs.</li>
+<li><b>It counts</b>: the score decides the game, and your box score line leans on what you did, the same way as a GM's real arcade games. Quit partway and the rest is simmed. Starting every arcade game can mean more minutes than your normal role. Not offered while you're injured.</li>
+</ul>`},
 { id: 'eras', t: 'Rules by era', tabs: [], b: `
 <ul>
 <li><b>Season length</b>: 82 games, except 50 in the 1998-99 lockout, 66 in 2011-12, and 72 in 2019-20 and 2020-21.</li>
@@ -8020,7 +8070,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-12-05a';
+const APP_VERSION = '2026-12-17a';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
@@ -8509,7 +8559,9 @@ function waivedMsg(p, stretched) {
   return d.length ? `Player released. You still owe him ${G.money(d.reduce((a, x) => a + Object.values(x.pay).reduce((b, c) => b + c, 0), 0))} in dead money${stretched ? ', stretched' : ''}.` : 'Player released.';
 }
 /* ---------- Arcade mode ---------- */
-function arcTeam(tid) { const t = L.teams[tid], st = G.ratings(L, tid).mins.filter(x => x.start).map(x => x.p); const five = st.length >= 5 ? st : G.roster(L, tid).filter(p => !p.inj).sort((a, b) => b.ovr - a.ovr).slice(0, 5); const mins = {}; G.ratings(L, tid).mins.forEach(x => mins[x.p.id] = x.min || 0); const bench = G.roster(L, tid).filter(p => !p.inj && !five.includes(p)).sort((a, b) => (mins[b.id] || 0) - (mins[a.id] || 0) || b.ovr - a.ovr).slice(0, 8); return { tid, key: t.key, city: t.city, nick: t.name, abbr: t.abbr, name: tname(t), players: five.concat(bench), rec: (t.w || 0) + '-' + (t.l || 0) }; }
+// lockId (career mode): your player always starts the arcade game, in place of the starter at his position (or the weakest starter).
+function arcTeam(tid, lockId) { const t = L.teams[tid], st = G.ratings(L, tid).mins.filter(x => x.start).map(x => x.p); let five = st.length >= 5 ? st : G.roster(L, tid).filter(p => !p.inj).sort((a, b) => b.ovr - a.ovr).slice(0, 5);
+  if (lockId != null && !five.some(p => p.id === lockId)) { const mine = G.roster(L, tid).find(p => p.id === lockId); if (mine) { five = five.slice(); const out = five.find(p => p.pos === mine.pos) || five.slice().sort((a, b) => a.ovr - b.ovr)[0]; five[five.indexOf(out)] = mine; } } const mins = {}; G.ratings(L, tid).mins.forEach(x => mins[x.p.id] = x.min || 0); const bench = G.roster(L, tid).filter(p => !p.inj && !five.includes(p)).sort((a, b) => (mins[b.id] || 0) - (mins[a.id] || 0) || b.ovr - a.ovr).slice(0, 8); return { tid, key: t.key, city: t.city, nick: t.name, abbr: t.abbr, name: tname(t), players: five.concat(bench), rec: (t.w || 0) + '-' + (t.l || 0) }; }
 function arcOK() { return typeof ARC !== 'undefined' && G.roster(L, L.user).length >= 5; }
 // Play your next real game in the arcade. The result goes into the season: the arcade score decides the winner and how close it was,
 // then the sim engine fills in a full-length box score that leans on what each player did in the arcade. Quitting early sims the rest.
@@ -8520,6 +8572,19 @@ function arcReal() {
   track('arcade-real', false);
   ARC.start({ home: arcTeam(g.h), away: arcTeam(g.a), year: L.year, qsec: ui.arcQ || 120, userSide: you, real: true, onExit: game => {
     const r = game.result(); G.finishArcade(L, r); save();
+    flash(r.f >= 0.999 ? 'Arcade result added to your season, with a full box score built from your game.' : `You played ${Math.round(r.f * 100)}% of the game; the rest was simmed.`); render();
+  } });
+}
+// Career mode: play your team's next game in the arcade as your player only. Same as the GM's real arcade games: the score counts, and the box score leans on what everyone did.
+function cArcOK(p) { const tid = HC.team(L); return typeof ARC !== 'undefined' && tid != null && !L.career.done && !(p.inj && !(p.playHurt && G.canPlayHurt(p))) && (L.phase === 'regular' || (L.phase === 'playoffs' && HC.alive(L))); }
+function cArcade() {
+  const g = HC.arcPrep(L); save();
+  const p = cMe();
+  if (!g) { flash('No game to play right now.'); render(); return; }
+  if (!p || (p.inj && !(p.playHurt && G.canPlayHurt(p)))) { flash(`You're hurt, so you can't play this one. Play next game to sim it.`); render(); return; }
+  track('arcade-career', false);
+  ARC.start({ home: arcTeam(g.h, g.pid), away: arcTeam(g.a, g.pid), year: L.year, qsec: ui.arcQ || 120, userSide: g.h === g.tid ? 0 : 1, real: true, lock: g.pid, onExit: game => {
+    const r = game.result(); HC.arcFinish(L, r); save(); ui.box = null;
     flash(r.f >= 0.999 ? 'Arcade result added to your season, with a full box score built from your game.' : `You played ${Math.round(r.f * 100)}% of the game; the rest was simmed.`); render();
   } });
 }
@@ -9432,7 +9497,8 @@ function seasonCard(p) {
     ${series}<p>${esc(perGameTxt(h))}</p>${r ? `<p class="small">Role: ${esc(r.txt)}${r.min ? `, about ${r.min} minutes a night` : ''}${r.slot ? ` (#${r.slot} on the depth chart)` : ''}.</p>` : ''}
     ${last ? `<p class="small">Last game ${logLine(last)}${k ? ` <button class="lnk" data-act="box" data-id="${k}">Box score ›</button>` : ''}</p>` : ''}
     <div class="row">${po ? (HC.alive(L) ? `<button class="btn primary" data-act="c-game">Next playoff game</button><button class="btn" data-act="c-po">Sim the playoffs</button>` : `<button class="btn primary" data-act="c-po">Sim the rest of the playoffs</button>`)
-      : `<button class="btn primary" data-act="c-game">Play next game</button><button class="btn" data-act="c-week">Sim a week</button><button class="btn" data-act="c-reg">Sim to the playoffs</button>`}</div></section>`;
+      : `<button class="btn primary" data-act="c-game">Play next game</button><button class="btn" data-act="c-week">Sim a week</button><button class="btn" data-act="c-reg">Sim to the playoffs</button>`}</div>
+    ${cArcOK(p) ? `<div class="row"><button class="btn primary" data-act="c-arc">Play it in arcade</button></div><p class="small">You play only ${esc(p.name)}. Call for the pass when a teammate has the ball. The result counts.</p>` : ''}</section>`;
 }
 function seasonOverCard(p) {
   const t = L.teams[lastTeam()], h = p.hist[L.year], ph = p.phist && p.phist[L.year], aw = (p.awards || []).filter(a => a.y === L.year);
@@ -9706,6 +9772,7 @@ function careerAct(a, el) {
     case 'c-camp': careerBusy('Free agency and the summer…', () => { const e = HC.nextSeason(L); if (e) flash(e); window.scrollTo(0, 0); }); return 'async';
     case 'c-open': { const e = HC.startSeason(L, imp); if (e) flash(e); track('career-season'); break; }
     case 'c-game': HC.nextGame(L); ui.box = null; break;
+    case 'c-arc': cArcade(); return;
     case 'c-week': HC.simWeek(L); ui.box = null; break;
     case 'c-reg': careerBusy('Simulating the rest of the season…', () => { HC.simRegular(L); ui.box = null; window.scrollTo(0, 0); }); return 'async';
     case 'c-po': careerBusy('Simulating the playoffs…', () => { HC.simPlayoffs(L); window.scrollTo(0, 0); }); return 'async';
