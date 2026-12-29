@@ -6333,7 +6333,8 @@ const ARC = (() => {
     { name: 'cock-back slam', hold: 0.44, ball: t => t < 0.7 ? [-0.45, 1.05 + t * 0.3] : [0.35, 1.25], pose: t => t < 0.7 ? 'cock' : 'reach' },
     { name: 'hanging dunk', hold: 0.32, ball: t => [0.15, 1.2], hang: 1.0, pose: t => t < 0.4 ? 'tuck' : 'dunk' },
     { name: 'one-hand flush', hold: 0.24, ball: t => [0.35, 1.25], pose: t => 'reach' }];
-  function mkPl(p, i, side, year) { return { p, i, side, r: rate(p, year), x: 47, y: 25, z: 0, vz: 0, vx: 0, vy: 0, en: 1, hand: 1, st: { pts: 0, fga: 0, fgm: 0, tpa: 0, tpm: 0, fta: 0, ftm: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, pf: 0, sec: 0 } }; }
+  function mkPl(p, i, side, year) { return { p, i, side, r: rate(p, year), x: 47, y: 25, z: 0, vz: 0, vx: 0, vy: 0, en: 1, hand: 1, streak: 0, hot: false, st: { pts: 0, fga: 0, fgm: 0, tpa: 0, tpm: 0, fta: 0, ftm: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, pf: 0, sec: 0 } }; }
+  const HOT_WIN = 1.25;   // hot hand: how much wider the green release window is for a player on fire
   // Team colors for the pixel court and uniforms (primary, secondary), by franchise key.
   const TC = { atl: ['#e03a3e', '#c1d32f'], bos: ['#007a33', '#ba9653'], bkn: ['#1a1a1a', '#c4ced4'], nyk: ['#006bb6', '#f58426'], phi: ['#006bb6', '#ed174c'],
     tor: ['#ce1141', '#1a1a1a'], chi: ['#ce1141', '#1a1a1a'], cle: ['#860038', '#fdbb30'], det: ['#c8102e', '#1d42ba'], ind: ['#002d62', '#fdbb30'],
@@ -6397,6 +6398,13 @@ const ARC = (() => {
     qpts(side, pts) {
       { const d = this.T[0].score - this.T[1].score; this.big = this.big || [0, 0]; this.big[0] = Math.max(this.big[0], d); this.big[1] = Math.max(this.big[1], -d); } const T = this.T[side]; T.qs = T.qs || []; T.qs[this.q - 1] = (T.qs[this.q - 1] || 0) + pts; }
     all() { return this.T[0].P.concat(this.T[1].P); }
+    // Hot hand: three field goals in a row light a player; a miss or a block puts him out (so does the end of a quarter).
+    shotStreak(pl, make) {
+      if (!make) { pl.streak = 0; pl.hot = false; return; }
+      if (++pl.streak >= 3 && !pl.hot) { pl.hot = true; pl.hotAt = this.hotN = (this.hotN || 0) + 1; }
+    }
+    // the player on the floor who caught fire most recently, or null
+    hotPl() { let best = null; for (const T of this.T) for (const pl of T.P) if (pl.hot && (!best || pl.hotAt > best.hotAt)) best = pl; return best; }
     // Offensive spots by era: posts on the blocks early, corners and wings later.
     spots(side) {
       const h = this.hoopOf(side), d = -this.dir(side), sp = this.sp, mix = (a, b) => a + (b - a) * sp;
@@ -6565,7 +6573,7 @@ const ARC = (() => {
         } else {
           // man-to-man: stay between your man and the hoop, closer when he has the ball
           const man = this.markOf(pl), onBall = man === this.ball.holder;
-          const k = onBall ? 0.16 : 0.25 + (dist(man, this.ball) > 24 ? 0.12 : 0);
+          const k = onBall || man.hot ? 0.16 : 0.25 + (dist(man, this.ball) > 24 ? 0.12 : 0);   // a hot man is guarded tight even away from the ball
           tx = man.x + (h.x - man.x) * k; ty = man.y + (HY - man.y) * k;
           if (this.state === 'shot' && dist(pl, h) < 16 && dist(man, h) < 20) {   // box out: put your body between your man and the rim, right on him
             const md = dist(man, h) || 1, bx2 = man.x + (h.x - man.x) / md * 1.7, by2 = man.y + (HY - man.y) / md * 1.7;
@@ -6685,7 +6693,7 @@ const ARC = (() => {
     bestPass(pl) {
       const back = m => this.frontcourt && this.fcSide === pl.side && (pl.side === 0 ? m.x < 48 : m.x > 46);   // don't throw it back over half court
       const mates = this.T[pl.side].P.filter(x => x !== pl), ok = mates.filter(m => !back(m));
-      return (ok.length ? ok : mates).map(m => ({ m, s: this.openness(m) - Math.abs(dist(m, this.hoopOf(pl.side)) - 15) * 0.15 + rnd(-1.5, 1.5) })).sort((a, b) => b.s - a.s)[0].m;
+      return (ok.length ? ok : mates).map(m => ({ m, s: this.openness(m) - Math.abs(dist(m, this.hoopOf(pl.side)) - 15) * 0.15 + (m.hot ? 1.5 : 0) + rnd(-1.5, 1.5) })).sort((a, b) => b.s - a.s)[0].m;
     }
     // Pass toward the joystick direction (or the most open man when it's centered).
     passDir(pl, jx, jy) {
@@ -6715,7 +6723,7 @@ const ARC = (() => {
     releaseShot(pl) {
       const s = pl.shooting; if (!s) return; if (this.ball.holder !== pl) { delete pl.shooting; return; }   // lost the ball on the way up: arms come down
       const h = this.hoopOf(pl.side), d = dist(pl, h), three = this.isThree(pl), dfn = this.nearestDef(pl), open = dfn ? dist(dfn, pl) : 20;
-      const timing = clamp(1 - Math.abs(s.t - s.apex) / (s.apex * (s.user ? this.timingWin() : 1.1)), 0, 1);       // 1 = released right at the top (Rookie forgives more)
+      const timing = clamp(1 - Math.abs(s.t - s.apex) / (s.apex * (s.user ? this.timingWin() : 1.1) * (pl.hot ? HOT_WIN : 1)), 0, 1);       // 1 = released right at the top (Rookie forgives more, so does a hot hand)
       // dunkers throw it down from up to 8 feet when nobody is directly between them and the rim (4 feet when somebody is)
       const lane = this.laneClear(pl);
       const dunkR = pl.r.dunk ? (lane ? 8 : 4) : 0;
@@ -6883,10 +6891,10 @@ const ARC = (() => {
         const k = clamp((f.t - f.hold) / (f.T - f.hold), 0, 1);
         b.x = f.from.x + (h.x - f.from.x) * k; b.y = f.from.y + (h.y - f.from.y) * k;
         b.z = f.from.z + (RIM_Z + 0.4 - f.from.z) * k + Math.sin(k * Math.PI) * (f.dunk ? 0.5 : 7);
-        if (f.blocked && k > 0.25) { b.flight = null; this.looseV(b.x, b.y, b.z, -this.dir(f.by.side) * rnd(8, 15), rnd(-7, 7), rnd(-1, 5), 1 - f.by.side); return; }
+        if (f.blocked && k > 0.25) { this.shotStreak(f.by, false); b.flight = null; this.looseV(b.x, b.y, b.z, -this.dir(f.by.side) * rnd(8, 15), rnd(-7, 7), rnd(-1, 5), 1 - f.by.side); return; }
         if (k >= 1) {
           if (f.make) {
-            const pts = f.three ? 3 : 2; f.by.st.fgm++; f.by.st.pts += pts; if (f.three) f.by.st.tpm++; this.T[f.by.side].score += pts; this.qpts(f.by.side, pts);
+            const pts = f.three ? 3 : 2; f.by.st.fgm++; f.by.st.pts += pts; if (f.three) f.by.st.tpm++; this.T[f.by.side].score += pts; this.qpts(f.by.side, pts); this.shotStreak(f.by, true);
             const a = this.ball.lastPasser; if (a && a.side === f.by.side && a !== f.by && Math.random() < 0.7) a.st.ast++;
             this.lastScore = { pl: f.by, t: this.t }; this.pop = { pts, side: f.by.side, hx: h.x, t: this.t };
             this.say(f.dunk ? `${short(f.by.p)}: ${f.style ? f.style.name : 'slam'}!` : f.three ? `${short(f.by.p)} hits the three!` : `${short(f.by.p)} scores`);
@@ -6903,6 +6911,7 @@ const ARC = (() => {
             this.rimHit = { side: h.x > 47 ? 1 : 0, t: 0.25 }; b.x = h.x - this.dir(f.by.side) * 1.5; b.y = h.y; b.z = RIM_Z;
             this.pendFT = { pl: f.by, n }; this.say(`Shooting foul on ${short(f.foul.p)} · ${n} shots`, 3); this.state = 'made'; this.madeBy = f.by.side; this.wait = 1.3; return;
           }
+          this.shotStreak(f.by, false);
           if (this.clock <= 0) return this.endQuarter();
           // the miss bounces: off the glass (more often from the wings and from long range) or off the rim, away from the basket
           const dsh = Math.hypot(f.from.x - h.x, f.from.y - h.y), back = -this.dir(f.by.side), glass = Math.random() < (Math.abs(f.from.y - h.y) > 6 ? 0.35 : 0.18) + (dsh > 20 ? 0.1 : 0);
@@ -6941,6 +6950,7 @@ const ARC = (() => {
     looseV(x, y, z, vx, vy, vz, lastSide) { const b = this.ball; this.state = 'loose'; b.holder = null; b.flight = null; Object.assign(b, { x, y, z, vx, vy, vz, lastTouch: lastSide }); this.pickCtrl(true); }
     loose(x, y) { this.state = 'loose'; this.ball.holder = null; this.ball.flight = null; this.ball.x = x; this.ball.y = y; this.ball.z = 6; this.pickCtrl(true); }
     endQuarter() {
+      for (const T of this.T) for (const pl of T.P.concat(T.B)) if (pl.hot) { pl.hot = false; pl.streak = 0; }   // the break cools everyone off
       if (this.q >= 4 && this.T[0].score !== this.T[1].score) { this.over = true; this.state = 'end'; this.say('Final', 99); return; }
       this.state = 'break'; this.wait = 2.2; this.say(this.q >= 4 ? 'Tied! Overtime' : this.q === 2 ? 'Halftime' : `End of Q${this.q}`, 2.2);
       if (this.user != null) { this.half = true; this.wait = 9999; }   // end of each quarter: the break screen waits for Continue   // halftime: the screen waits for Continue
@@ -7142,14 +7152,14 @@ const ARC = (() => {
     /* ---------- sound: everything is synthesized with Web Audio (no audio files) ---------- */
     const SFX = (() => {
       // Uses the game's one audio context and its limiter (window.HW_SOUND), and its Sound effects switch. LEVEL 0.7 into that chain is a little under the old 0.55 straight out.
-      let ac = null, master = null, crowd = null, crowdGain = null, dead = false;
+      let ac = null, master = null, crowd = null, crowdGain = null, dead = false, bed = 0.05;   // bed: the crowd's steady level (higher while someone is hot)
       const LEVEL = 0.7, hs = () => window.HW_SOUND, on = () => !!(hs() && hs().on.fx), shared = () => (hs() ? hs().bus() : null);
       const noiseBuf = sec => { const b = ac.createBuffer(1, Math.round(ac.sampleRate * sec), ac.sampleRate), d = b.getChannelData(0); let last = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = w * 0.5 + last * 2; } return b; };
       function init() {
         if (crowd || dead) return; const b = shared(); if (!b) return; ac = b.ctx; master = ac.createGain(); master.gain.value = on() ? LEVEL : 0; master.connect(b.out);
         // crowd bed: filtered noise, quiet, looping
         crowd = ac.createBufferSource(); crowd.buffer = noiseBuf(3); crowd.loop = true; const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 700; bp.Q.value = 0.6;
-        crowdGain = ac.createGain(); crowdGain.gain.value = 0.05; crowd.connect(bp); bp.connect(crowdGain); crowdGain.connect(master); crowd.start();
+        crowdGain = ac.createGain(); crowdGain.gain.value = bed; crowd.connect(bp); bp.connect(crowdGain); crowdGain.connect(master); crowd.start();
       }
       const env = (g, t0, a, peak, d) => { g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(peak, t0 + a); g.gain.exponentialRampToValueAtTime(0.0001, t0 + a + d); };
       function noise(dur, type, freq, q, peak, a) { const t0 = ac.currentTime, s2 = ac.createBufferSource(); s2.buffer = noiseBuf(dur + 0.05); const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q || 1; const g = ac.createGain(); env(g, t0, a || 0.005, peak, dur); s2.connect(f); f.connect(g); g.connect(master); s2.start(t0); s2.stop(t0 + dur + 0.1); return f; }
@@ -7163,7 +7173,7 @@ const ARC = (() => {
         whistle() { const t0 = ac.currentTime, o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), g = ac.createGain(); o.type = 'sine'; o.frequency.value = 2900; lfo.frequency.value = 32; lg.gain.value = 140; lfo.connect(lg); lg.connect(o.frequency); env(g, t0, 0.01, 0.22, 0.45); o.connect(g); g.connect(master); o.start(t0); lfo.start(t0); o.stop(t0 + 0.5); lfo.stop(t0 + 0.5); },
         beep(k) { tone(k ? 1320 : 990, 0.13, 'square', 0.13, null, 0.004); },
         buzzer() { tone(196, 1.1, 'square', 0.16, null, 0.01); tone(199, 1.1, 'sawtooth', 0.08, null, 0.01); },
-        cheer(k) { if (!crowdGain) return; const t0 = ac.currentTime, g = crowdGain.gain; g.cancelScheduledValues(t0); g.setValueAtTime(g.value, t0); g.linearRampToValueAtTime(0.05 + 0.25 * (k || 1), t0 + 0.15); g.exponentialRampToValueAtTime(0.05, t0 + 1.8); },
+        cheer(k) { if (!crowdGain) return; const t0 = ac.currentTime, g = crowdGain.gain; g.cancelScheduledValues(t0); g.setValueAtTime(g.value, t0); g.linearRampToValueAtTime(0.05 + 0.25 * (k || 1), t0 + 0.15); g.exponentialRampToValueAtTime(bed, t0 + 1.8); },
         ooh() { if (!crowdGain) return; tone(330, 0.7, 'sine', 0.04, 220, 0.15); this.cheer(0.5); }
       };
       // menu button blip: its own little path, so it is heard even when the button leaves the game
@@ -7174,7 +7184,9 @@ const ARC = (() => {
           env(g, t0, 0.005, 0.045, 0.075); o.connect(g); g.connect(b.out); o.onended = () => g.disconnect(); o.start(t0); o.stop(t0 + 0.09);
         } catch (e) {}
       }
-      return { init, blip, play(n, k) { if (!on() || !master || ac.state !== 'running') return; try { P[n](k); } catch (e) {} },
+      // ease the crowd to a new steady level; remembered, so a crowd that starts later starts there
+      function setBed(v) { if (v === bed) return; bed = v; if (!crowdGain) return; const t0 = ac.currentTime, g = crowdGain.gain; g.cancelScheduledValues(t0); g.setValueAtTime(g.value, t0); g.linearRampToValueAtTime(bed, t0 + 1.2); }
+      return { init, blip, setBed, play(n, k) { if (!on() || !master || ac.state !== 'running') return; try { P[n](k); } catch (e) {} },
         sync() { if (master) { master.gain.cancelScheduledValues(0); master.gain.value = on() ? LEVEL : 0; } },
         stop() { dead = true; try { if (crowd) { crowd.stop(); crowd.disconnect(); crowdGain.disconnect(); } if (master) master.disconnect(); } catch (e) {} crowd = crowdGain = master = null; } };
     })();
@@ -7182,10 +7194,11 @@ const ARC = (() => {
     const sndButtons = () => (window.HW_SOUND ? [['music', 'Music'], ['fx', 'Sound effects']].map(([k, n]) => `<button class="snd-sw" data-snd="${k}" aria-pressed="${!!window.HW_SOUND.on[k]}">${n}: ${window.HW_SOUND.on[k] ? 'On' : 'Off'}</button>`).join('') : '');
     function sndSwitch(k) { window.HW_SOUND.toggle(k); SFX.sync(); SFX.init(); SFX.blip(); }
     ui.addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.dataset.snd && b.closest('.arc-menu, .arc-match, .arc-end, .arc-pause')) SFX.blip(); }, true);
-    const sndSeen = { swish: null, rim: null, msgN: 0, state: '', pop: null, sec: 99 }; let dribT = 0, squeakT = 0;
+    const sndSeen = { swish: null, rim: null, msgN: 0, state: '', pop: null, sec: 99, hotN: 0 }; let dribT = 0, squeakT = 0;
     // play sounds for whatever happened since the last frame
     function sounds(dt) {
       // runs even with effects off (play() stays quiet then), so turning them on never replays something old
+      SFX.setBed(game.hotPl() ? 0.1 : 0.05);   // a louder crowd while someone is on fire
       if (game.netSwish && game.netSwish !== sndSeen.swish) { sndSeen.swish = game.netSwish; SFX.play('swish'); }
       if (game.rimHit && game.rimHit !== sndSeen.rim) { sndSeen.rim = game.rimHit; SFX.play(game.rimHit.glass ? 'glass' : 'rim'); }
       if (game.pop && game.pop !== sndSeen.pop) { sndSeen.pop = game.pop; SFX.play('cheer', game.pop.pts >= 3 ? 1.3 : game.pop.pts === 1 ? 0.4 : 0.9); }
@@ -7193,6 +7206,7 @@ const ARC = (() => {
         if (/foul|violation|Out of bounds|Timeout|Charge!/i.test(m)) SFX.play('whistle');
         else if (/Steal|Picked off|Blocked|Stripped|Crossed/.test(m)) SFX.play('ooh');
         else if (/slam|Alley-oop/i.test(m)) SFX.play('cheer', 1.4); }
+      if ((game.hotN || 0) !== sndSeen.hotN) { sndSeen.hotN = game.hotN || 0; SFX.play('cheer', 2); }   // someone just caught fire: after the basket's own cheers, so this one wins
       { const sec = Math.ceil(game.clock); if (sec !== sndSeen.sec) { if (sec >= 1 && sec <= 5 && sec < sndSeen.sec && !game.over) SFX.play('beep', sec === 1); sndSeen.sec = sec; } }   // last five seconds: one beep a second
       if (game.state !== sndSeen.state) { if ((game.state === 'break' || game.state === 'end') && sndSeen.state !== '') SFX.play('buzzer'); sndSeen.state = game.state; }
       const hb = game.ball.holder; dribT -= dt;
@@ -7469,11 +7483,17 @@ const ARC = (() => {
       raf = requestAnimationFrame(frame);
     }
     const hudCache = { s: '', m: '' };
+    let msgPush = 0;
     function hud() {
       const T = game.T, q = game.q > 4 ? 'OT' : 'Q' + game.q, c = Math.ceil(game.clock), mm = Math.floor(c / 60), ss = String(c % 60).padStart(2, '0');
       const sHTML = `<span class="t" style="--c:${T[0].trim}">${T[0].abbr}</span><b>${T[0].score}</b><span class="mid">${q} ${mm}:${ss}<small>${Math.max(0, Math.ceil(game.shot))}</small></span><b>${T[1].score}</b><span class="t" style="--c:${T[1].color}">${T[1].abbr}</span>`;
       if (sHTML !== hudCache.s) { hudCache.s = sHTML; scoreEl.innerHTML = sHTML; }
       const mTxt = game.msgT > 0 ? game.msg : ''; if (mTxt !== hudCache.m) { hudCache.m = mTxt; msgEl.textContent = mTxt; }
+      // the message box drops below the "on fire" strip only while the two would overlap
+      let push = 0;
+      if (stripBox && mTxt) { const ky = h / PH, kx = w / PW, top = msgEl.offsetTop - msgPush, mid = msgEl.offsetLeft, half = msgEl.offsetWidth / 2;
+        if (top < stripBox.b * ky && top + msgEl.offsetHeight > stripBox.t * ky && mid - half < stripBox.r * kx && mid + half > stripBox.l * kx) push = Math.ceil(stripBox.b * ky + 4 - top); }
+      if (push !== msgPush) { msgPush = push; msgEl.style.marginTop = push ? push + 'px' : ''; }
       if (game.over && !ui.querySelector('.arc-end')) showEnd();
       if (game.half && !ui.querySelector('.arc-half')) showHalf();
       const SL2 = game.subLog || []; if (SL2.length > subSeen) {   // a quick card with who checked in and out
@@ -7909,6 +7929,7 @@ const ARC = (() => {
       const pose = an === 'oopup' ? 'dunk' : an === 'dunk' ? (pl.anim.t < 0.09 && pl.z < 0.6 ? 'land' : pl.anim.t < dh ? (DS && DS.pose ? DS.pose(dq) : 'dunk') : pl.anim.t < dh + 0.16 ? 'slam' : pl.z > 0.3 ? (Math.floor((pl.anim.t - dh) / 0.18) % 2 ? 'swing' : 'hang') : 'land') : an === 'layup' ? 'lay' : an === 'pump' || an === 'charge' ? 'up' : pl.shooting && !pl.shooting.oop ? (pl.shooting.t < pl.shooting.apex * 0.45 ? 'gather' : 'set') : pl.relT != null && game.t - pl.relT < 0.45 && !hasB ? 'release' : pl.shooting || pl.z > 0.3 || pl.blocking || (hasB && pl.oob) ? 'up' : hasB ? 'drib' : 'down';
       const sp = sprite(pl, an === 'fall' ? 0 : frame, an === 'fall' ? 'down' : pose, faceL);
       px.fillStyle = 'rgba(0,0,0,.28)'; px.beginPath(); px.ellipse(fx, fy, an === 'fall' ? 11 : 6, 2, 0, 0, Math.PI * 2); px.fill();
+      if (pl.hot) { const f = Math.floor(game.t * 10) + pl.i; drawFlame(Math.round(fx) - 9, Math.round(hy) - 7, f); drawFlame(Math.round(fx) + 5, Math.round(hy) - 7, f + 2); }   // on fire: flames either side of his feet, behind him
       if (an === 'fall') {   // knocked to the floor: the sprite lies on its side, then pops back up
         const k = pl.anim.t, ang = k < 0.12 ? (k / 0.12) * Math.PI / 2 : k > pl.anim.T - 0.15 ? ((pl.anim.T - k) / 0.15) * Math.PI / 2 : Math.PI / 2;
         px.save(); px.setTransform(1, 0, 0, 1, Math.round(fx * RS), Math.round(fy * RS)); px.rotate((faceL ? 1 : -1) * Math.round(ang / (Math.PI / 4)) * Math.PI / 4); px.drawImage(sp.c, -Math.round(sp.c.width / 2), -sp.foot); px.restore();
@@ -7934,11 +7955,37 @@ const ARC = (() => {
       // shot meter beside your shooter: fills as you rise, green at the top of the jump
       const userSide = game.user != null && pl.side === game.user;
       let mv = null, mcol = null;
-      if (userSide && pl.shooting && pl.shooting.user) { const s2 = pl.shooting, k = clamp(s2.t / s2.apex, 0, 2); mv = k <= 1 ? k : Math.max(0, 2 - k); const tm = clamp(1 - Math.abs(s2.t - s2.apex) / (s2.apex * 1.1), 0, 1); mcol = tm > 0.85 ? '#4ade80' : tm > 0.6 ? '#facc15' : '#f87171'; meter = { pl, v: mv, col: mcol, t: 0 }; }
+      if (userSide && pl.shooting && pl.shooting.user) { const s2 = pl.shooting, k = clamp(s2.t / s2.apex, 0, 2); mv = k <= 1 ? k : Math.max(0, 2 - k); const tm = clamp(1 - Math.abs(s2.t - s2.apex) / (s2.apex * 1.1 * (pl.hot ? HOT_WIN : 1)), 0, 1); mcol = tm > 0.85 ? '#4ade80' : tm > 0.6 ? '#facc15' : '#f87171'; meter = { pl, v: mv, col: mcol, t: 0 }; }
       else if (meter && meter.pl === pl && meter.t < 0.6) { mv = meter.v; mcol = meter.col; }
       if (mv != null) meterAt = { x: Math.round(fx + (faceL ? -13 : 10)), y: y0 + 2, v: mv, col: mcol };
     }
     let meterAt = null, labels = [];
+    // a 5x8 pixel flame: dark edge (k), orange (o) and a bright yellow core (y), so it shows on red and orange floors
+    const FLAMES = [['..k..', '.kok.', '.kok.', 'kooyk', 'koyok', 'kyyyk', 'koyok', '.kkk.'], ['...k.', '..kok', '..kok', '.koyk', 'kooyk', 'koyyk', 'koyok', '.kkk.'], ['.k...', 'kok..', 'kok..', 'kyok.', 'kyook', 'kyyok', 'koyok', '.kkk.']];
+    const FLAME_SEQ = [0, 1, 0, 2];
+    function drawFlame(x, y, frame) {
+      const F = FLAMES[FLAME_SEQ[frame % 4]];
+      for (let r = 0; r < 8; r++) for (let q = 0; q < 5; q++) { const ch = F[r][q]; if (ch === '.') continue; px.fillStyle = ch === 'k' ? '#3a0a02' : ch === 'o' ? '#ff6a13' : '#ffee55'; px.fillRect(x + q, y + r, 1, 1); }
+    }
+    // the "on fire" strip hanging right under the scoreboard (either size); stripBox lets the message box stay clear of it
+    let stripBox = null, stripName = '', stripSize = 0, stripKey = '';
+    function hotStrip(x0, y0, W2, H2, z) {
+      const pl = game.hotPl(); if (!pl) return;
+      const y = y0 + H2 + 2, sh2 = z === 2 ? 12 : 10, key = pl.p.name + '|' + W2 + '|' + z;
+      if (key !== stripKey) {   // last name in capitals, shrunk until a long one fits
+        stripKey = key; const n = pl.p.name.split(' '); if (n.length > 2 && /^(jr\.?|sr\.?|ii|iii|iv)$/i.test(n[n.length - 1])) n.pop();
+        stripName = n[n.length - 1].toUpperCase() + ' IS ON FIRE'; stripSize = z === 2 ? 16 : 14;
+        px.save(); while (stripSize > 8) { px.font = `900 ${stripSize}px "Arial Black", Impact, sans-serif`; if (px.measureText(stripName).width <= (W2 - 16) * RS) break; stripSize--; } px.restore();
+      }
+      px.fillStyle = '#0b0c12'; px.fillRect(x0 - 2, y, W2 + 4, sh2 + 2);
+      px.fillStyle = '#ff6a13'; px.fillRect(x0 - 1, y, W2 + 2, sh2 + 1);
+      px.fillStyle = '#7a1405'; px.fillRect(x0, y + 1, W2, sh2 - 1);
+      const f = Math.floor(game.t * 10);
+      for (let i = 9; i < W2 - 10; i += 4) { const hh = 1 + (i * 7 + f * 3) % 3; px.fillStyle = '#ff6a13'; px.fillRect(x0 + i, y + sh2 - hh, 2, hh); px.fillStyle = '#ffee55'; px.fillRect(x0 + i, y + sh2 - 1, 1, 1); }
+      drawFlame(x0 + 2, y + sh2 - 8, f); drawFlame(x0 + W2 - 7, y + sh2 - 8, f + 2);
+      px.save(); px.setTransform(1, 0, 0, 1, 0, 0); pixText(px, stripName, Math.round((x0 + W2 / 2) * RS), Math.round((y + 0.5 + sh2 / 2) * RS), stripSize, '#ffee55', 0, '#1a0000'); px.restore();
+      stripBox = { l: x0 - 2, r: x0 + W2 + 2, t: y, b: y + sh2 + 2 };
+    }
     function drawMeter() {
       if (!meterAt) return; const { x: mx, y: my, v: mv, col: mcol } = meterAt; meterAt = null; const mh = 16;
       {
@@ -8128,6 +8175,7 @@ const ARC = (() => {
     // When the camera has moved away from it, the same board pins to the top of the screen so the score is always in view.
     let refX = 47;
     function scoreboard(sh) {
+      stripBox = null;
       if (typeof window !== 'undefined' && window.__sbDesign && sbPreview(window.__sbDesign)) return;   // TEMPORARY design preview, see above
       const T = game.T, c = Math.ceil(game.clock), clk = Math.floor(c / 60) + ':' + String(c % 60).padStart(2, '0'), ap = 3 * SC;
       const shotTxt = String(Math.max(0, Math.ceil(game.shot))), qTxt = game.q > 4 ? 'OT' : ['1ST', '2ND', '3RD', '4TH'][game.q - 1];
@@ -8154,6 +8202,7 @@ const ARC = (() => {
       pixText(px, qTxt, mx + 3 * z + 7 * z, y0 + 15 * z, Math.round(7 * z), '#c9cbd6'); micro(px, shotTxt, mx + wMid - 3 * z - microW(shotTxt, z), y0 + 13 * z, z, game.shot <= 5 ? '#ff5a4a' : '#ff8a7a');
       micro(px, T[1].score, mx + wMid + Math.round((wScore - microW(T[1].score, 2 * z)) / 2), y0 + 5 * z, 2 * z, '#ffffff');
       team(T[1], mx + wMid + wScore);
+      hotStrip(x0, y0, W2, H2, z);
     }
     function drawRef(sh, rx, ry) {
       const [x0, y0] = toScr(rx != null ? rx : 47, ry != null ? ry : HY + 3, 0), x = x0 + sh, R = (a, b2, w2, h2, c2) => { px.fillStyle = c2; px.fillRect(x + a, y0 + b2, w2, h2); };
@@ -8282,6 +8331,7 @@ const HELP = [
 <li><b>Jump ball</b>: the game and each overtime start with a tip-off. You control your center: tap <b>Jump</b> just before the ball peaks. Timing matters most; height and leaping help. The team that loses the opening tip gets the ball to start the 2nd and 3rd quarters, the winner the 4th.</li>
 <li><b>Inbounds</b>: every possession starts with a pass in from under the basket. Tap <b>Pass</b> to inbound right away.</li>
 <li><b>Shot meter</b>: the bar next to your shooter fills as he rises and turns green at the top of the jump. Close to the rim, players drive in for a layup, and dunkers slam it and hang on the rim.</li>
+<li><b>Hot hand</b>: a player who makes three shots in a row catches fire, and his green release window gets a bit wider until he misses or the quarter ends. Free throws don't count either way. Teammates look for him and his defender stays closer.</li>
 <li><b>Dunks</b>: a player who can dunk throws it down from up to 8 feet when nobody is directly between him and the rim (4 feet when someone is). There are ten dunks, picked at random: two-hand slam, tomahawk, windmill, reverse, 360, cradle, double-pump, cock-back, hanging dunk and one-hand flush. The computer's dunkers attack an open lane too.</li>
 <li><b>Rebounds</b>: a miss really bounces, off the rim (it shakes) or off the glass, farther on long shots. It bounces on the floor and rolls; the first player to get a hand on it (close enough, and the ball low enough to reach) gets the rebound. Good rebounders and players crashing the glass get there first more often. Off the court, it goes to the team that didn't touch it last.</li>
 <li><b>Half court</b>: get the ball across half court in 8 seconds (10 before 2001-02), and once it's across you can't take it or pass it back (backcourt violation). Shot clocks sit on top of both backboards and flash in the last 5 seconds.</li>
@@ -8521,7 +8571,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-12-29c';
+const APP_VERSION = '2026-12-29d';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
