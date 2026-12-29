@@ -6022,6 +6022,242 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 
 </script>
 <script>
+/* The sound kit and this game's tunes and effects. Everything is made live with Web Audio: no audio files. */
+window.GameSound = (() => {
+// Sound kit: every sound in the game is made live in code, so there are no audio files to download.
+// The same file is used in several of Tanner's games; each game's own tunes and effects are in its sounds file.
+const NOTE = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+function midi(n) {
+  const m = /^([a-g])([#b]?)(\d)$/.exec(n);
+  if (!m) throw new Error(`Bad note: ${n}`);
+  return 12 * (Number(m[3]) + 1) + NOTE[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+}
+const hz = m => 440 * 2 ** ((m - 69) / 12);
+
+// Tunes are written as text: "c4:1 e4+g4:.5 -:1" = note:beats, + for chords, - for a rest. | is only for reading.
+function parse(text) {
+  const out = []; let at = 0;
+  for (const tok of text.split(/\s+/)) {
+    if (!tok || tok === '|') continue;
+    const [name, len] = tok.split(':'), beats = Number(len);
+    if (!(beats > 0)) throw new Error(`Bad length: ${tok}`);
+    if (name !== '-') out.push({ at, beats, notes: name.split('+').map(n => (/^\d+$/.test(n) ? Number(n) : /^[a-g][#b]?\d$/.test(n) ? midi(n) : n)) });
+    at += beats;
+  }
+  return { notes: out, beats: at };
+}
+// Backing parts from chord names. vamp('C Am', 'R:1 C:1 F:1 C:1') plays the pattern once per chord:
+// R = low root, F = low fifth, C = whole chord, 1 3 5 8 = single chord notes going up.
+function vamp(chords, pattern) {
+  return chords.trim().split(/\s+/).filter(c => c !== '|').map(c => {
+    const m = /^([A-G][#b]?)(m|7|m7|dim|sus)?$/.exec(c); if (!m) throw new Error(`Bad chord: ${c}`);
+    const root = midi(m[1].toLowerCase() + '3'), up = root > 55 ? root - 12 : root, q = m[2] || '';
+    const third = q === 'sus' ? 5 : q[0] === 'm' || q === 'dim' ? 3 : 4, fifth = q === 'dim' ? 6 : 7, top = q.endsWith('7') ? 10 : 12;
+    const pick = { R: up - 12, F: up - 12 + fifth, C: [up + third, up + fifth, up + top].join('+'), 1: up, 3: up + third, 5: up + fifth, 8: up + top };
+    return pattern.split(/\s+/).map(k => { const [n, len] = k.split(':'); return `${n === '-' ? '-' : pick[n]}:${len}`; }).join(' ');
+  }).join(' ');
+}
+const songBeats = song => Math.max(...song.tracks.map(t => parse(t.play).beats));
+
+// The instruments. Each takes (time, pitch, seconds, volume).
+function makeBand(ctx, out) {
+  const wet = ctx.createConvolver(), len = Math.floor(ctx.sampleRate * 1.6), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
+  wet.buffer = ir; const wetGain = ctx.createGain(); wetGain.gain.value = 0.22; wet.connect(wetGain); wetGain.connect(out);
+  const hiss = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  { const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+
+  // Volume that rises over `a`, holds, then fades over `r`
+  function env(t, dur, vol, a, r, room) {
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + a);
+    g.gain.setValueAtTime(vol, Math.max(t + a, t + dur)); g.gain.linearRampToValueAtTime(0, Math.max(t + a, t + dur) + r);
+    g.connect(out); if (room) g.connect(wet); return g;
+  }
+  function pluck(t, dur, vol, room) {
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur); g.connect(out); if (room) g.connect(wet); return g;
+  }
+  function osc(type, f, t, end, to, detune = 0) {
+    const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.detune.value = detune; o.connect(to); o.start(t); o.stop(end); return o;
+  }
+  function filter(type, f, to, q = 0.7) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.connect(to); return b; }
+  function wobble(o, t, end, depth, rate) { const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(depth, t + 0.35); g.connect(o.detune); osc('sine', rate, t, end, g); }
+
+  // Hiss shaped by a filter: drums, wind, crowds, gunfire. Sweeps from f to f2.
+  function noise(t, dur, vol, f, type = 'lowpass', { f2 = f, a = 0.003, q = 0.7, room = false } = {}) {
+    vol *= 1.8; // filtering takes a lot out of it
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(dur, a + 0.01));
+    g.connect(out); if (room) g.connect(wet);
+    const b = filter(type, f, g, q); b.frequency.setValueAtTime(f, t); b.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    const s = ctx.createBufferSource(); s.buffer = hiss; s.loop = true; s.connect(b); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  }
+  // A pitch that slides, for thumps, horns, sirens and whistles
+  function slide(t, f, f2, dur, vol, type = 'sine', room = false) {
+    const o = osc(type, f, t, t + dur + 0.02, pluck(t, dur, vol, room)); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  }
+
+  const play = {
+    brass(t, m, d, v) { const e = t + d + 0.15, lp = filter('lowpass', 500, env(t, d * 0.85, v * 0.5, 0.04, 0.1, true), 1);
+      lp.frequency.setValueAtTime(400, t); lp.frequency.linearRampToValueAtTime(700 + v * 5000, t + 0.08); osc('sawtooth', hz(m), t, e, lp, -4); osc('sawtooth', hz(m), t, e, lp, 5); },
+    bugle(t, m, d, v) { const e = t + d + 0.2, o = osc('sawtooth', hz(m), t, e, filter('lowpass', 1900, env(t, d * 0.92, v * 0.5, 0.05, 0.14, true), 1.5)); wobble(o, t, e, 9, 5); },
+    strings(t, m, d, v) { const e = t + d + 0.5, lp = filter('lowpass', 1500, env(t, d * 0.9, v * 0.3, 0.18, 0.4, true)); for (const c of [-8, 0, 8]) wobble(osc('sawtooth', hz(m), t, e, lp, c), t, e, 6, 4.6); },
+    flute(t, m, d, v) { const e = t + d + 0.15, g = env(t, d * 0.88, v * 0.55, 0.05, 0.1, true); wobble(osc('sine', hz(m), t, e, g), t, e, 14, 5.2); osc('sine', hz(m) * 2, t, e, env(t, d * 0.8, v * 0.09, 0.05, 0.1)); noise(t, 0.05, v * 0.06, 3500, 'bandpass'); },
+    piano(t, m, d, v) { const n = Math.max(0.5, Math.min(2.4, d * 1.6)); osc('triangle', hz(m), t, t + n, pluck(t, n, v * 0.75, true)); osc('sine', hz(m) * 2.001, t, t + n * 0.5, pluck(t, n * 0.5, v * 0.22)); osc('sine', hz(m) * 4.01, t, t + 0.15, pluck(t, 0.14, v * 0.08)); },
+    guitar(t, m, d, v) { const n = Math.max(0.45, Math.min(1.8, d * 1.5)), lp = filter('lowpass', 2600, pluck(t, n, v * 0.6, true)); lp.frequency.setValueAtTime(3000, t); lp.frequency.exponentialRampToValueAtTime(500, t + n); osc('sawtooth', hz(m), t, t + n, lp); osc('triangle', hz(m), t, t + n, lp, 3); },
+    bass(t, m, d, v) { const n = Math.min(1.2, d * 1.1); osc('triangle', hz(m), t, t + n, pluck(t, n, v)); osc('sine', hz(m), t, t + n, pluck(t, n, v * 0.5)); },
+    synth(t, m, d, v) { osc('square', hz(m), t, t + d + 0.1, filter('lowpass', 1800, env(t, d * 0.8, v * 0.3, 0.01, 0.06))); },
+    organ(t, m, d, v) { const e = t + d + 0.1; [[1, 0.4], [2, 0.25], [3, 0.12], [4, 0.08]].forEach(([k, a]) => osc('sine', hz(m) * k, t, e, env(t, d * 0.9, v * a, 0.012, 0.05, true))); },
+    // drums ignore the pitch
+    snare(t, m, d, v) { noise(t, 0.13, v * 0.7, 1900, 'highpass', { room: true }); slide(t, 210, 160, 0.08, v * 0.35, 'triangle'); },
+    roll(t, m, d, v) { for (let x = 0; x < d; x += 0.055) noise(t + x, 0.07, v * (0.2 + 0.45 * x / d), 2100, 'highpass'); },
+    kick(t, m, d, v) { slide(t, 130, 45, 0.18, v); },
+    boom(t, m, d, v) { slide(t, 95, 38, 0.5, v, 'sine', true); noise(t, 0.09, v * 0.25, 300); },
+    hat(t, m, d, v) { noise(t, 0.045, v * 0.35, 7500, 'highpass'); },
+    brush(t, m, d, v) { noise(t, 0.16, v * 0.25, 3500, 'bandpass', { a: 0.03 }); },
+    clap(t, m, d, v) { for (const x of [0, 0.011, 0.024]) noise(t + x, x ? 0.11 : 0.02, v * 0.5, 1300, 'bandpass', { q: 1.2, room: true }); },
+    crash(t, m, d, v) { noise(t, 1.3, v * 0.4, 5000, 'highpass', { room: true }); },
+    crowd(t, m, d, v) { for (const [f, w] of [[520, 1], [1100, 0.5]]) { const g = env(t, d, v * w, Math.min(1, d / 3), 1.2); const s = ctx.createBufferSource(); s.buffer = hiss; s.loop = true; s.connect(filter('bandpass', f, g, 0.8)); s.start(t, Math.random()); s.stop(t + d + 1.3); } }, // the murmur of a full building
+    stomp(t, m, d, v) { slide(t, 85, 45, 0.16, v); noise(t, 0.07, v * 0.3, 500); },
+  };
+  return { play, noise, slide, note: (inst, name, t, d, v) => play[inst](t, midi(name), d, v),
+    tune(song, t) { schedule({ play }, song, t, -1, Infinity); return songBeats(song) * 60 / song.bpm; } };
+}
+
+// Start every note of a song that falls between two times (in seconds from the song's start)
+const cache = new WeakMap();
+function schedule(band, song, t0, from, to) {
+  if (!cache.has(song)) cache.set(song, song.tracks.map(t => ({ ...t, ...parse(t.play) })));
+  const beat = 60 / song.bpm, total = songBeats(song);
+  for (const tr of cache.get(song)) for (let rep = 0; rep * tr.beats < total - 0.001; rep++) for (const n of tr.notes) {
+    const at = (rep * tr.beats + n.at) * beat;
+    if (at <= from || at > to) continue;
+    for (const p of n.notes) (typeof p === 'number' ? band.play[tr.inst] : band.play[p])(t0 + at, typeof p === 'number' ? p + (tr.shift || 0) : 0, n.beats * beat, tr.vol);
+  }
+}
+
+// The game's sound system. songs = { name: song }, fx = { name: (band, time, arg) => {} }
+function createSound({ key, songs, fx, musicLevel = 0.5, gap = 6, context = null }) {
+  let ctx = null, band, tunes, musicBus, fxBus, list = null, idx = 0, cur = null, timer = null;
+  const last = {};
+  const read = k => { try { return localStorage.getItem(`${key}-${k}`) !== '0'; } catch { return true; } };
+  const write = (k, on) => { try { localStorage.setItem(`${key}-${k}`, on ? '1' : '0'); } catch { /* private mode */ } };
+  const on = { music: read('music'), fx: read('fx') };
+
+  function init() {
+    if (ctx) { if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {}); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ctx = context ? context() : new AC(); if (!ctx) return; // a game that already has sound shares one player
+    const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -9; limit.ratio.value = 10;
+    const out = ctx.createGain(); out.gain.value = 0.7; limit.connect(out); out.connect(ctx.destination); // browsers turn limited sound back up; this keeps it from clipping
+    musicBus = ctx.createGain(); musicBus.gain.value = on.music ? musicLevel : 0; musicBus.connect(limit);
+    fxBus = ctx.createGain(); fxBus.gain.value = on.fx ? 0.9 : 0; fxBus.connect(limit);
+    tunes = makeBand(ctx, musicBus); band = makeBand(ctx, fxBus);
+    timer = setInterval(tick, 120);
+  }
+  function tick() {
+    if (!list || !on.music || ctx.state !== 'running' || document.hidden) return;
+    const now = ctx.currentTime;
+    if (!cur) cur = { song: songs[list[idx % list.length]], t0: now + 0.3, done: -1 };
+    const len = songBeats(cur.song) * 60 / cur.song.bpm, to = now + 0.5 - cur.t0;
+    if (to > cur.done) { schedule(tunes, cur.song, cur.t0, cur.done, to); cur.done = to; }
+    if (now > cur.t0 + len + (cur.song.gap ?? gap) - 0.3) { idx++; cur = null; }
+  }
+  // Which tunes to loop through. Asking for the same ones again changes nothing.
+  function music(names) {
+    const next = names ? [].concat(names) : null;
+    if (String(next) === String(list)) return;
+    list = next; idx = 0; cur = null;
+    if (ctx) { const g = musicBus.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(0, t); g.setValueAtTime(0, t + 0.55); g.linearRampToValueAtTime(on.music ? musicLevel : 0, t + 0.9); }
+  }
+  // Turn the music down (or back up) smoothly, for example while people are talking
+  function level(v) { if (v === musicLevel) return; musicLevel = v; if (ctx && on.music) { const g = musicBus.gain; g.cancelScheduledValues(ctx.currentTime); g.setTargetAtTime(v, ctx.currentTime, 0.25); } }
+  function sfx(name, arg) {
+    if (!ctx || !on.fx || ctx.state !== 'running' || !fx[name]) return;
+    const now = ctx.currentTime; if (now - (last[name] ?? -1) < 0.05) return; last[name] = now;
+    const dur = fx[name](band, now + 0.01, arg);
+    // Long effects push the music down so both don't fight
+    if (dur > 1 && on.music) { const g = musicBus.gain; g.cancelScheduledValues(now); g.setTargetAtTime(musicLevel * 0.15, now, 0.08); g.setTargetAtTime(musicLevel, now + dur, 0.5); }
+  }
+  function toggle(which) {
+    on[which] = !on[which]; write(which, on[which]);
+    if (ctx) { const g = (which === 'music' ? musicBus : fxBus).gain; g.cancelScheduledValues(0); g.setTargetAtTime(on[which] ? (which === 'music' ? musicLevel : 0.9) : 0, ctx.currentTime, 0.05); }
+    if (which === 'music') cur = null;
+    return on[which];
+  }
+  // Browsers only allow sound after a tap, and phones pause it when you leave the page
+  for (const e of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(e, init, true);
+  document.addEventListener('visibilitychange', () => { if (!ctx || context) return; if (document.hidden) ctx.suspend(); else ctx.resume().catch(() => {}); });
+  return { music, sfx, toggle, level, on, get state() { return ctx ? ctx.state : 'off'; }, get playing() { return list && cur ? list[idx % list.length] : null; } };
+}
+
+// Hardwood GM's music and sound effects. Every tune is original.
+
+const OFFICE = 'Dm Dm Gm Gm | Bb Bb A7 A7 | Dm Dm Gm Gm | Bb A7 Dm Dm';
+const SEASON = 'C C F F | G7 G7 C C | Am Am F F | Dm G7 C C';
+const POST = 'Cm Cm Ab Bb | Cm Cm Ab G | Fm Fm Cm Cm | Ab Bb Cm G';
+const DRAFT = 'Em C Am B7 | Em C D B7';
+const SUMMER = 'F Dm Gm C7 | F Dm Gm C7 | Bb Bb Am Am | Gm C7 F F';
+
+const SONGS = {
+  // Front office: a laid-back hip-hop beat with a piano on top
+  office: { bpm: 90, tracks: [
+    { inst: 'piano', vol: 0.19, play: 'a4:.5 d5:.5 f5:1 e5:.5 d5:1.5 | -:1 d5:.5 c5:.5 a4:2 | a#4:.5 d5:.5 g5:1 f5:.5 d5:1.5 | -:4 | f5:1 d5:.5 a#4:.5 d5:2 | -:1 f5:.5 g5:.5 f5:2 | e5:1 c#5:1 a4:2 | -:4 | a4:.5 d5:.5 f5:1 e5:.5 d5:1.5 | -:1 a5:.5 g5:.5 f5:2 | g5:1 f5:.5 d5:.5 a#4:2 | -:4 | f5:1 d5:.5 a#4:.5 d5:2 | e5:1 g5:.5 e5:.5 c#5:2 | d5:4 | -:4' },
+    { inst: 'bass', vol: 0.4, play: vamp(OFFICE, 'R:1.5 R:.5 -:.5 F:.5 1:1') },
+    { inst: 'organ', vol: 0.07, play: vamp(OFFICE, 'C:4') },
+    { inst: 'kick', vol: 0.42, play: 'kick:1.75 kick:.75 kick:1.5' }, { inst: 'snare', vol: 0.2, play: '-:1 snare:1' }, { inst: 'hat', vol: 0.13, play: 'hat:.5' }] },
+  // The season: the arena organ and the crowd clapping along
+  season: { bpm: 116, tracks: [
+    { inst: 'organ', vol: 0.2, play: 'g4:.5 c5:.5 e5:.5 g5:1 e5:.5 g5:1 | -:4 | a5:.5 g5:.5 f5:.5 a4:1 c5:.5 f5:1 | -:4 | b4:.5 d5:.5 f5:.5 g5:1 f5:.5 d5:1 | -:2 d5:.5 e5:.5 f5:.5 d5:.5 | e5:1 c5:1 g4:1 e5:1 | c5:3 -:1 | c5:.5 e5:.5 a5:.5 e5:1 c5:.5 e5:1 | -:4 | a5:1 g5:.5 f5:.5 c5:1 a4:1 | -:4 | d5:.5 f5:.5 a5:1 f5:1 d5:1 | g5:1 f5:.5 d5:.5 b4:1 g4:1 | c5:1 e5:1 g5:1 c6:1 | c5:3 -:1' },
+    { inst: 'bass', vol: 0.36, play: vamp(SEASON, 'R:1 1:.5 F:.5 R:1 F:1') },
+    { inst: 'organ', vol: 0.08, play: vamp(SEASON, '-:1 C:.5 -:.5 -:1 C:.5 -:.5') },
+    { inst: 'kick', vol: 0.36, play: 'kick:1' }, { inst: 'clap', vol: 0.17, play: '-:1 clap:1 -:1 clap:1 | -:1 clap:1 clap:.5 clap:.5 clap:1' }, { inst: 'hat', vol: 0.11, play: 'hat:.5' }] },
+  // The playoffs: bright lights
+  playoffs: { bpm: 108, tracks: [
+    { inst: 'brass', vol: 0.2, play: 'c5:.5 c5:.5 d#5:1 c5:2 | g4:1 a#4:1 c5:2 | g#4:1 c5:1 d#5:2 | d5:1.5 a#4:.5 f4:2 | c5:.5 c5:.5 d#5:1 g5:2 | f5:1 d#5:1 c5:2 | g#5:1 g5:1 d#5:2 | d5:3 -:1 | f5:1 g#5:1 f5:2 | c5:1 d5:.5 d#5:.5 f5:2 | g5:1 d#5:1 c5:2 | -:4 | g#4:1 c5:1 d#5:2 | a#4:1 d5:1 f5:2 | g5:4 | b4:2 d5:2' },
+    { inst: 'synth', vol: 0.12, play: vamp(POST, '1:.5 1:.25 5:.25 8:.5 5:.5 1:.5 3:.5 5:.5 3:.5') },
+    { inst: 'bass', vol: 0.38, play: vamp(POST, 'R:.75 R:.75 R:.5 R:.75 R:.75 F:.5') },
+    { inst: 'kick', vol: 0.4, play: 'kick:1.5 kick:1 kick:1.5' }, { inst: 'clap', vol: 0.17, play: '-:1 clap:1' }, { inst: 'hat', vol: 0.12, play: 'hat:.5 hat:.25 hat:.25' }] },
+  // Draft night: on the clock
+  draft: { bpm: 104, tracks: [
+    { inst: 'synth', vol: 0.12, play: vamp(DRAFT, '8:.5 5:.5 3:.5 1:.5 8:.5 5:.5 3:.5 5:.5') },
+    { inst: 'strings', vol: 0.17, play: vamp(DRAFT, 'C:4') },
+    { inst: 'bass', vol: 0.36, play: vamp(DRAFT, 'R:1.5 R:.5 -:1 F:1') },
+    { inst: 'kick', vol: 0.32, play: 'kick:2' }, { inst: 'hat', vol: 0.13, play: 'hat:1' }, { inst: 'clap', vol: 0.1, play: '-:3 clap:1' }] },
+  // The summer: smooth and slow
+  summer: { bpm: 78, tracks: [
+    { inst: 'flute', vol: 0.16, play: 'c5:1.5 a4:.5 c5:2 | f5:1 e5:.5 d5:.5 a4:2 | a#4:1 d5:1 g5:2 | e5:3 -:1 | c5:1.5 a4:.5 c5:2 | d5:1 f5:1 a5:2 | g5:1 f5:.5 d5:.5 a#4:2 | c5:3 -:1 | d5:1 f5:1 a#5:2 | a5:1 f5:1 d5:2 | c5:1 e5:1 a5:2 | g5:1 e5:1 c5:2 | a#4:1 d5:1 g5:1 f5:1 | e5:1 d5:.5 c5:.5 g4:2 | f4:4 | -:4' },
+    { inst: 'piano', vol: 0.12, play: vamp(SUMMER, 'C:1.5 C:.5 -:1 C:1') },
+    { inst: 'bass', vol: 0.32, play: vamp(SUMMER, 'R:1.5 F:.5 1:1 F:1') },
+    { inst: 'kick', vol: 0.24, play: 'kick:2.5 kick:1.5' }, { inst: 'brush', vol: 0.16, play: '-:1 brush:1' }] },
+  // Arcade games: the arena organ between plays (the crowd noise is separate)
+  arena: { bpm: 120, gap: 0, tracks: [
+    { inst: 'organ', vol: 0.11, play: '-:24 c4:1 e4:1 g4:1 c5:1 | g4:1 e4:1 c4:1 -:1 | -:32 | g4:.5 g4:.5 g4:.5 c5:1.5 g4:1 | g4:.5 g4:.5 g4:.5 c5:1.5 -:1 | -:24' },
+    { inst: 'clap', vol: 0.09, play: '-:64 clap:.5 clap:.5 clap:1 clap:.5 clap:.5 clap:1 | clap:.5 clap:.5 clap:1 clap:.5 clap:.5 clap:1 | -:24' },
+    { inst: 'stomp', vol: 0.2, play: '-:24 stomp:1 stomp:1 stomp:1 stomp:1 | -:68' }] },
+};
+
+const crowd = (k, t, size, dur) => {
+  k.noise(t, dur, 0.12 + size * 0.24, 950, 'bandpass', { a: 0.2, f2: 1400, room: true }); k.noise(t + 0.1, dur * 0.9, 0.05 + size * 0.1, 2700, 'bandpass', { a: 0.3 });
+};
+const buzzer = (k, t, d, v) => { k.slide(t, 196, 195, d, v, 'square'); k.slide(t, 199, 198, d, v * 0.6, 'sawtooth'); };
+// Each effect gets the instruments, the start time and sometimes a size from 0 to 1. It returns its length in seconds.
+const FX = {
+  tap: (k, t) => { k.noise(t, 0.03, 0.1, 2200, 'bandpass'); },
+  week: (k, t) => { for (const s of [0, 0.22, 0.4]) { k.slide(t + s, 150, 72, 0.1, 0.35); k.noise(t + s, 0.04, 0.1, 400); } },
+  win: (k, t) => { k.noise(t, 0.3, 0.25, 2600, 'highpass', { f2: 5000, a: 0.02 }); crowd(k, t + 0.15, 0.7, 1.6); ['c5', 'e5', 'g5', 'c6'].forEach((n, i) => k.note('organ', n, t + 0.25 + i * 0.12, i === 3 ? 0.5 : 0.12, 0.24)); return 1.8; },
+  lose: (k, t) => { k.slide(t, 520, 515, 0.35, 0.2, 'triangle', true); k.noise(t + 0.15, 1.1, 0.2, 480, 'bandpass', { f2: 280, a: 0.2, q: 1.4, room: true }); k.note('organ', 'e4', t + 0.35, 0.25, 0.18); k.note('organ', 'c4', t + 0.65, 0.5, 0.18); return 1.3; },
+  title: (k, t) => { buzzer(k, t, 0.9, 0.14); crowd(k, t + 0.4, 1, 4); [['g4', 0.9], ['c5', 1.1], ['e5', 1.3], ['g5', 1.5], ['e5', 1.8], ['g5', 1.95], ['c6', 2.15]].forEach(([n, d], i) => k.note('brass', n, t + d, i === 6 ? 1.4 : 0.16, 0.34)); k.note('crash', 'c3', t + 2.15, 1, 0.4); return 4.6; },
+  pick: (k, t) => { k.note('organ', 'g4', t, 0.14, 0.22); k.note('organ', 'b4', t + 0.16, 0.14, 0.22); k.note('organ', 'd5', t + 0.32, 0.45, 0.22); return 0.8; },
+  sign: (k, t) => { k.noise(t, 0.16, 0.12, 3200, 'bandpass', { f2: 4600, a: 0.04 }); k.noise(t + 0.17, 0.12, 0.12, 4200, 'bandpass', { f2: 2800, a: 0.03 }); k.slide(t + 0.36, 1900, 1880, 0.35, 0.13, 'triangle'); },
+  trade: (k, t) => { for (const s of [0, 0.36]) for (let i = 0; i < 6; i++) k.slide(t + s + i * 0.045, i % 2 ? 1320 : 1060, i % 2 ? 1320 : 1060, 0.06, 0.12, 'triangle'); },
+  release: (k, t) => { k.slide(t, 300, 140, 0.25, 0.25, 'triangle'); k.noise(t + 0.03, 0.09, 0.2, 500, 'lowpass'); },
+  no: (k, t) => { buzzer(k, t, 0.3, 0.12); },
+};
+
+return { createSound, songBeats, SONGS, FX };
+})();
+</script>
+<script>
 /* Hardwood GM — arcade mode (exhibition prototype).
    A side-view 5-on-5 game you play with touch controls. You control whoever has the ball on offense and one
    defender on defense. Ratings and your play count about equally: ratings set speed, shooting, passing, steals,
@@ -6906,7 +7142,7 @@ const ARC = (() => {
         cheer(k) { if (!crowdGain) return; const t0 = ac.currentTime, g = crowdGain.gain; g.cancelScheduledValues(t0); g.setValueAtTime(g.value, t0); g.linearRampToValueAtTime(0.05 + 0.25 * (k || 1), t0 + 0.15); g.exponentialRampToValueAtTime(0.05, t0 + 1.8); },
         ooh() { if (!crowdGain) return; tone(330, 0.7, 'sine', 0.04, 220, 0.15); this.cheer(0.5); }
       };
-      return { init, play(n, k) { if (!on || !ac) return; try { P[n](k); } catch (e) {} }, get on() { return on; }, set(v) { on = v; try { localStorage.setItem('arcSound', v ? 'on' : 'off'); } catch (e) {} if (master) master.gain.value = v ? 0.55 : 0; }, stop() { try { if (ac) ac.close(); } catch (e) {} ac = null; } };
+      return { init, play(n, k) { if (!on || !ac) return; try { P[n](k); } catch (e) {} }, get on() { return on; }, set(v) { on = v; if (window.HW_ARC_SOUND) window.HW_ARC_SOUND(v); try { localStorage.setItem('arcSound', v ? 'on' : 'off'); } catch (e) {} if (master) master.gain.value = v ? 0.55 : 0; }, stop() { try { if (ac) ac.close(); } catch (e) {} ac = null; } };
     })();
     const sndSeen = { swish: null, rim: null, msgN: 0, state: '', pop: null, sec: 99 }; let dribT = 0, squeakT = 0;
     // play sounds for whatever happened since the last frame
@@ -7808,7 +8044,7 @@ const HELP = [
 <li><b>Fouls and the bonus</b>: a reach-in or blocking foul stops play. The other team inbounds from the sideline at the spot of the foul (shot clock back to at least 14). Every foul counts as a team foul for the quarter; after 4 team fouls in a quarter (5 in quarters of 10 minutes or more, 3 in overtime), every non-shooting foul gives the fouled player 2 free throws. Team fouls and BONUS show in the pause menu.</li>
 <li><b>Free throws</b>: players line up on the lane and the shots go one at a time. When you shoot, use the same meter as a jump shot: hold Shoot and let go at the top (green). A missed last free throw is a live rebound.</li>
 <li><b>Team colors and center court</b>: each team wears the colors it used in that season (for example, the Rockets are red and gold in the 1970s and navy and red in the late 1990s). Center court has an original team badge in those colors; its shape changes when the team changes its look.</li>
-<li><b>Sound</b>: swish, rim and backboard, dribbles, sneaker squeaks, whistles, the buzzer and the crowd (Settings → Sound to turn it off). All sounds are made by the game itself.</li>
+<li><b>Sound</b>: swish, rim and backboard, dribbles, sneaker squeaks, whistles, the buzzer, the crowd and the arena organ (Settings → Sound to turn it off). All sounds are made by the game itself.</li>
 <li><b>Rebounding</b>: defenders box out their man when a shot goes up, and a boxed-out player has a harder time getting the ball. Offensive rebounds right at the rim are often tipped back in.</li>
 <li><b>Tips</b>: control tips show in your first arcade game only (Settings → Control tips to turn them back on). After a basket, +1/+2/+3 floats over the rim in the scoring team's color.</li>
 <li><b>Crossover</b>: tap Cross and your ball handler jabs about 3 feet to the other side and bursts out of it, guarded or not. Against a close defender it works about half the time (better handlers more often): he bites the wrong way and is frozen for a moment, and once in a while he ends up on the floor. A failed cross can get stripped.</li>
@@ -8022,6 +8258,7 @@ const HELP = [
 { id: 'data', t: 'Data tab, saving and installing', tabs: ['data'], b: `
 <ul>
 <li><b>Saving.</b> Your league saves on this device automatically after every action, separately from Gridiron GM. Use <b>Download backup</b> before clearing Safari data or switching devices, and import it to restore.</li>
+<li><b>Sound.</b> Music changes with the time of year: a hip-hop beat in the front office, the arena organ during the season, the playoffs, draft night and a slower tune for the summer. You also hear wins, losses, signings, trades, cuts and a title. Turn <b>Music</b> and <b>Sound effects</b> on or off separately at the top of the Data tab. Sound starts after your first tap, and the iPhone's silent switch mutes it. Arcade games keep their own Sound setting in the pause menu.</li>
 <li><b>Difficulty.</b> <b>Rookie</b>: AI teams accept slightly lopsided trades, send generous offers, scout less, and your team gets a small edge on game night. <b>Pro</b>: fair trades and offers, no edge. <b>All-Star</b>: AI teams want a clear win in every trade, lowball offers, scout more, adjust their game plan to yours every night, and your team plays at a small disadvantage. You can change it any time.</li>
 <li><b>Built-in data.</b> Every real roster, season and draft since 1975-76 is built in and stored on the device, so the game works offline. The import tools are optional and only fill gaps.</li>
 <li><b>Install on iPad.</b> In Safari, tap Share, then <b>Add to Home Screen</b>. It then opens full-screen like an app and works without a connection.</li>
@@ -8070,7 +8307,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-12-17a';
+const APP_VERSION = '2026-12-29a';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
@@ -8157,7 +8394,51 @@ function phaseLabel() {
     default: return `${SL(L.year + 1)} Offseason`;
   }
 }
+
+/* ---------- music and sound effects (the tunes are in the sound section; everything is made live, no audio files) ---------- */
+const SOUND = window.GameSound ? GameSound.createSound({ key: 'hw', songs: GameSound.SONGS, fx: GameSound.FX, musicLevel: 0.42 }) : { music() {}, sfx() {}, toggle() {}, on: {} };
+let sndPrev = null, sndDone = false, sndArcade = false;
+const fxPlay = (n, a) => { sndDone = true; SOUND.sfx(n, a); };
+const sndTeam = () => L ? (L.career ? HC.team(L) : L.user) : -9;
+// Which music fits the time of year
+function playMusic() {
+  if (sndArcade) return;
+  const mine = sndTeam(), c = L && L.champs && L.champs[0];
+  SOUND.music(!L ? ['season', 'office'] : L.fired ? 'summer' : L.phase === 'playoffs' ? 'playoffs' : ['draft', 'expansion', 'dispersal'].includes(L.phase) ? 'draft'
+    : L.phase === 'season-over' && c && c.y === L.year && c.champ === mine ? 'season' : ['season-over', 'offseason'].includes(L.phase) ? 'summer' : L.phase === 'regular' ? ['office', 'season'] : 'office');
+}
+// Wins and losses so far this season, playoffs included
+function sndRecord() {
+  const id = sndTeam(), t = L.teams[id]; let w = 0, l = 0; if (t) { w = t.w || 0; l = t.l || 0; }
+  if (L.playoffs) for (const r of L.playoffs.rounds) for (const s of r.series || []) { const h = s.h === id; if ((!h && s.a !== id) || !s.wins) continue; w += s.wins[h ? 0 : 1]; l += s.wins[h ? 1 : 0]; }
+  const c = L.champs && L.champs[0];
+  return { L, id, y: L.year, w, l, ph: L.phase, at: L.phase === 'regular' ? L.day : (L.playoffs && L.phase === 'playoffs' ? w + l + L.playoffs.rounds.length : 0), title: !!(c && c.y === L.year && c.champ === id) };
+}
+// Called every time the screen redraws: play the sound for whatever just happened
+function soundCheck() {
+  playMusic();
+  const now = L ? sndRecord() : null, was = sndPrev, m = ui.msg || ''; sndPrev = now;
+  if (now && was && now.L === was.L && now.id === was.id && now.y === was.y) {
+    const dw = now.w - was.w, dl = now.l - was.l;
+    if (now.title && !was.title) return fxPlay('title');
+    if (dw > 0 || dl > 0) return fxPlay(dw > dl ? 'win' : dw < dl ? 'lose' : 'week');
+    if (now.ph === was.ph && now.at !== was.at) return fxPlay('week');
+  }
+  if (/^(Signed|Re-signed|Extension signed|New deal signed|Offer matched|His team did not match|Hired|Franchise tag applied|Option picked up|Fifth-year option picked up)/.test(m)) return fxPlay('sign');
+  if (/^Trade accepted|accepted the trade\.|^It's done:|^Traded\./.test(m)) return fxPlay('trade');
+  if (/released|waiver|^Released|^Coach fired|^Bought out/i.test(m)) return fxPlay('release');
+}
+const soundCard = () => `<section class="card"><h3>Sound</h3><div class="seg">${[['music', 'Music'], ['fx', 'Sound effects']].map(([k, n]) => `<button class="${SOUND.on[k] ? 'on' : ''}" data-act="sound" data-id="${k}" aria-pressed="${!!SOUND.on[k]}">${n} ${SOUND.on[k] ? 'on' : 'off'}</button>`).join('')}</div></section>`;
+// Arcade games have their own crowd and buzzer; the arena organ plays along unless sound is off there
+const arcStart = ARC.start, arcSoundOn = () => { try { return localStorage.getItem('arcSound') !== 'off'; } catch (e) { return true; } };
+window.HW_ARC_SOUND = on => { if (sndArcade) SOUND.music(on ? 'arena' : null); };
+ARC.start = o => {
+  sndArcade = true; window.HW_ARC_SOUND(arcSoundOn());
+  return arcStart(Object.assign({}, o, { onExit: g => { sndArcade = false; playMusic(); if (o.onExit) o.onExit(g); } }));
+};
+
 function render() {
+  soundCheck();
   if ((L && L.career) || (!L && ui.mode === 'career')) return careerRender();
   const t = L ? me() : null;
   $('#top').innerHTML = `<div class="top-inner">
@@ -9262,7 +9543,7 @@ function vData() {
   const cnt = importStatus();
   const cells = G.TEAMS_1976.map(t => { const n = t[4].reduce((s, c) => s + (cnt[c] || 0), 0); return `<span class="cell ${n ? 'ok' : ''}" title="${esc(t[2] + ' ' + t[3])}">${esc(t[1])}<small>${n || '–'}</small></span>`; })
     .concat(['KEN', 'SSL'].map(c => `<span class="cell pool ${cnt[c] ? 'ok' : ''}" title="Dispersal pool">${c}<small>${cnt[c] || '–'}</small></span>`)).join('');
-  let h = modeSeg() + builtInCard() + `<section class="card"><h3>${BUNDLE ? 'Optional: your own imports' : 'Import from Basketball-Reference'}</h3>${BUNDLE ? '<p class="small">You don\'t need these anymore. Anything you import here is used only where the built-in data has nothing.</p>' : ''}
+  let h = modeSeg() + soundCard() + builtInCard() + `<section class="card"><h3>${BUNDLE ? 'Optional: your own imports' : 'Import from Basketball-Reference'}</h3>${BUNDLE ? '<p class="small">You don\'t need these anymore. Anything you import here is used only where the built-in data has nothing.</p>' : ''}
     <p class="small">On each page, open <b>Share &amp; Export → Get table as CSV (for Excel)</b>. Then copy the text: on an iPad, press and hold any word on the page, tap <b>Select All</b>, then <b>Copy</b>. Copying the whole page is fine; the app keeps only the table. Paste it below and tap Import. The app works out which table it is.</p>
     <ol class="steps">
       <li><b>NBA 1975-76 per game</b> (all 18 NBA teams): <code>basketball-reference.com/leagues/NBA_1976_per_game.html</code></li>
@@ -9603,7 +9884,7 @@ function cTeam() {
       return `<div class="pl ${q.id === p.id ? 'mine' : ''}"><div class="pl-main"><span class="pos">${esc(q.pos)}</span><div class="pl-name"><button class="lnk" data-act="statPlayer" data-id="${q.id}">${esc(q.name)}</button>${q.id === p.id ? ' <span class="tag">You</span>' : ''}<div class="pl-sub">age ${q.age} · ${m ? (m.start ? 'starter, ' : '') + Math.round(m.min) + ' min' : q.inj ? 'injured' : 'not in the rotation'}${statLine(q) ? ' · ' + esc(statLine(q)) : ''}</div></div></div><div class="pl-r">${rating(q.ovr)}</div></div>`; }).join('')}</div></section>`;
 }
 function cData() {
-  return modeSeg() + `<section class="card"><h3>Save file</h3><p class="small">Your career saves on this device automatically, separately from your GM league. Switching between General manager and Player career keeps both.</p>
+  return modeSeg() + soundCard() + `<section class="card"><h3>Save file</h3><p class="small">Your career saves on this device automatically, separately from your GM league. Switching between General manager and Player career keeps both.</p>
     <div class="row"><button class="btn" data-act="exportSave"${L ? '' : ' disabled'}>Download backup</button><label class="btn filebtn">Restore backup<input id="loadSave" type="file" accept=".json,application/json"></label></div>
     ${L ? `<div class="row">${confirmBtn('reset', 'Delete this career', 'danger')}</div>` : ''}</section>
     <section class="card"><h3>How career mode works</h3><p class="small">Tap the <b>?</b> button at the top for the manual.</p><div class="row"><button class="btn" data-act="help">Open the manual</button></div></section>
@@ -10049,7 +10330,13 @@ function act(a, el) {
   save(); render();
 }
 
-document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) act(el.dataset.act, el); });
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
+  const a = el.dataset.act;
+  if (a === 'sound') { SOUND.toggle(el.dataset.id); if (el.dataset.id === 'fx') SOUND.sfx('sign'); el.closest('.card').outerHTML = soundCard(); return; }
+  sndDone = false; const drafting = a === 'draftPick' && L && L.phase === 'draft'; act(a, el);
+  if (!sndDone) SOUND.sfx(drafting ? 'pick' : 'tap');
+});
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'tGrp-give' || t.id === 'tGrp-get') { ui[t.id === 'tGrp-give' ? 'tGrpGive' : 'tGrpGet'] = t.value; render(); }
