@@ -49,8 +49,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
   padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .crest { font-family: var(--display); font-size: 15px; min-width: 52px; height: 40px; display: grid; place-items: center; padding: 0 6px;
   border: 2px solid var(--field-ink); border-radius: 6px; letter-spacing: .04em; }
-.top-team { font-family: var(--display); font-size: 17px; line-height: 1.15; text-wrap: balance; }
-.top-sub { font-family: var(--cond); font-size: 14px; letter-spacing: .06em; text-transform: uppercase; opacity: .85; }
+.top-txt { flex: 1; min-width: 0; }
+.top-team { font-family: var(--display); font-size: 17px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-sub {font-family: var(--cond); font-size: 14px; letter-spacing: .06em; text-transform: uppercase; opacity: .85; }
 
 #main { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px;
   padding-block: 14px calc(84px + env(safe-area-inset-bottom, 0px));
@@ -276,6 +277,11 @@ input[type=range] { width: 100%; accent-color: var(--field); }
 .help-btn { margin-left: auto; flex: none; width: 40px; height: 40px; border-radius: 50%; border: 2px solid currentColor; background: transparent; color: inherit;
   font-family: var(--display); font-size: 20px; line-height: 1; display: grid; place-items: center; opacity: .9; }
 .help-btn.on { background: var(--field-ink); color: var(--field); }
+.top-btns { margin-left: auto; display: flex; gap: 6px; flex: none; } .top-btns .help-btn { margin-left: 0; padding: 0; cursor: pointer; }
+.snd-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.snd-btn .slash { display: none; stroke-width: 2.5; } .snd-btn.off .slash { display: inline; } .snd-btn.off { opacity: .55; }
+@media (max-width: 420px) { .top-inner { gap: 8px; padding-left: 10px; padding-right: 10px; } .top-btns { gap: 4px; } .crest { min-width: 44px; } }
+@media (max-width: 360px) { .top-inner { gap: 6px; padding-left: 8px; padding-right: 8px; } .top-btns { gap: 2px; } .crest { min-width: 40px; font-size: 13px; padding: 0 3px; } .top-team { font-size: 15px; } .top-sub { font-size: 12px; letter-spacing: 0; } }
 .help-search { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); margin: 8px 0 4px; }
 .help-toc { flex-wrap: wrap; overflow: visible; }
 .help-sec { scroll-margin-top: 84px; }
@@ -515,6 +521,13 @@ table.ts { width: 100%; border-collapse: separate; border-spacing: 0 3px; margin
 .arc-match .mh.mhb { display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 2; text-align: left; flex: none; }
 .arc-match .mh.mhb button { font: 800 15px/1.1 system-ui, sans-serif; letter-spacing: 0; padding: 9px 16px; background: #1a8f4a; border: 3px solid #4ade80; color: #fff; }
 @media (max-height: 500px) { .arc-match .mh.mhb button { padding: 6px 12px; font-size: 13px; } }
+/* Music and Sound effects switches in the pause header and the matchup bar */
+.arc-menu .mh.mhs { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; } .arc-menu .mh.mhs span { flex: 1; min-width: 7em; }
+.arc-menu .mh .snd-sw { padding: 7px 10px; font-size: 13px; letter-spacing: 0; }
+.arc-match .mh.mhb { flex-wrap: wrap; gap: 8px; } .arc-match .mh.mhb span { flex: 1; }
+.arc-match .mh.mhb button.snd-sw { background: #1659b8; border-color: #2b7fe0; font-size: 13px; }
+.arc-menu .snd-sw[aria-pressed="false"], .arc-match .snd-sw[aria-pressed="false"] { opacity: .65; }
+@media (max-height: 500px) { .arc-match .mh.mhb { font-size: 18px; letter-spacing: .12em; padding: 6px 8px; } }
 /* phones: the player card moves to the top-left corner and shrinks, so it never sits on the baseline */
 @media (max-height: 500px) {
   .arc-card { left: max(8px, env(safe-area-inset-left)) !important; transform: none !important; top: max(6px, env(safe-area-inset-top)); bottom: auto !important; min-width: 0 !important; zoom: 0.72; opacity: .94; }
@@ -6137,7 +6150,7 @@ function schedule(band, song, t0, from, to) {
 
 // The game's sound system. songs = { name: song }, fx = { name: (band, time, arg) => {} }
 function createSound({ key, songs, fx, musicLevel = 0.5, gap = 6, context = null }) {
-  let ctx = null, band, tunes, musicBus, fxBus, list = null, idx = 0, cur = null, timer = null;
+  let ctx = null, limit = null, band, tunes, musicBus, fxBus, list = null, idx = 0, cur = null, timer = null;
   const last = {};
   const read = k => { try { return localStorage.getItem(`${key}-${k}`) !== '0'; } catch { return true; } };
   const write = (k, on) => { try { localStorage.setItem(`${key}-${k}`, on ? '1' : '0'); } catch { /* private mode */ } };
@@ -6147,7 +6160,7 @@ function createSound({ key, songs, fx, musicLevel = 0.5, gap = 6, context = null
     if (ctx) { if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ctx = context ? context() : new AC(); if (!ctx) return; // a game that already has sound shares one player
-    const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -9; limit.ratio.value = 10;
+    limit = ctx.createDynamicsCompressor(); limit.threshold.value = -9; limit.ratio.value = 10;
     const out = ctx.createGain(); out.gain.value = 0.7; limit.connect(out); out.connect(ctx.destination); // browsers turn limited sound back up; this keeps it from clipping
     musicBus = ctx.createGain(); musicBus.gain.value = on.music ? musicLevel : 0; musicBus.connect(limit);
     fxBus = ctx.createGain(); fxBus.gain.value = on.fx ? 0.9 : 0; fxBus.connect(limit);
@@ -6187,7 +6200,9 @@ function createSound({ key, songs, fx, musicLevel = 0.5, gap = 6, context = null
   // Browsers only allow sound after a tap, and phones pause it when you leave the page
   for (const e of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(e, init, true);
   document.addEventListener('visibilitychange', () => { if (!ctx || context) return; if (document.hidden) ctx.suspend(); else ctx.resume().catch(() => {}); });
-  return { music, sfx, toggle, level, on, get state() { return ctx ? ctx.state : 'off'; }, get playing() { return list && cur ? list[idx % list.length] : null; } };
+  // For a part of the game that makes its own sounds: the same audio context, into the same limiter. Null before the first tap.
+  const bus = () => (ctx ? { ctx, out: limit } : null);
+  return { music, sfx, toggle, level, bus, on, get state() { return ctx ? ctx.state : 'off'; }, get playing() { return list && cur ? list[idx % list.length] : null; } };
 }
 
 // Hardwood GM's music and sound effects. Every tune is original.
@@ -6254,7 +6269,15 @@ const FX = {
   no: (k, t) => { buzzer(k, t, 0.3, 0.12); },
 };
 
-return { createSound, songBeats, SONGS, FX };
+// Arcade games used to have their own Sound setting. Carry an old "off" over once, then forget it.
+function carryArcSound() {
+  try {
+    if (localStorage.getItem('arcSound') === 'off' && localStorage.getItem('hw-music') == null && localStorage.getItem('hw-fx') == null) { localStorage.setItem('hw-music', '0'); localStorage.setItem('hw-fx', '0'); }
+    localStorage.removeItem('arcSound');
+  } catch { /* private mode */ }
+}
+
+return { createSound, carryArcSound, songBeats, SONGS, FX };
 })();
 </script>
 <script>
@@ -7118,11 +7141,12 @@ const ARC = (() => {
     try { localStorage.setItem('arcGamesPlayed', String(+(localStorage.getItem('arcGamesPlayed') || 0) + 1)); } catch (e) {}
     /* ---------- sound: everything is synthesized with Web Audio (no audio files) ---------- */
     const SFX = (() => {
-      let ac = null, master = null, crowd = null, crowdGain = null, on = (() => { try { return localStorage.getItem('arcSound') !== 'off'; } catch (e) { return true; } })();
+      // Uses the game's one audio context and its limiter (window.HW_SOUND), and its Sound effects switch. LEVEL 0.7 into that chain is a little under the old 0.55 straight out.
+      let ac = null, master = null, crowd = null, crowdGain = null, dead = false;
+      const LEVEL = 0.7, hs = () => window.HW_SOUND, on = () => !!(hs() && hs().on.fx), shared = () => (hs() ? hs().bus() : null);
       const noiseBuf = sec => { const b = ac.createBuffer(1, Math.round(ac.sampleRate * sec), ac.sampleRate), d = b.getChannelData(0); let last = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = w * 0.5 + last * 2; } return b; };
       function init() {
-        if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
-        const C = window.AudioContext || window.webkitAudioContext; if (!C) return; ac = new C(); master = ac.createGain(); master.gain.value = on ? 0.55 : 0; master.connect(ac.destination);
+        if (crowd || dead) return; const b = shared(); if (!b) return; ac = b.ctx; master = ac.createGain(); master.gain.value = on() ? LEVEL : 0; master.connect(b.out);
         // crowd bed: filtered noise, quiet, looping
         crowd = ac.createBufferSource(); crowd.buffer = noiseBuf(3); crowd.loop = true; const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 700; bp.Q.value = 0.6;
         crowdGain = ac.createGain(); crowdGain.gain.value = 0.05; crowd.connect(bp); bp.connect(crowdGain); crowdGain.connect(master); crowd.start();
@@ -7142,12 +7166,26 @@ const ARC = (() => {
         cheer(k) { if (!crowdGain) return; const t0 = ac.currentTime, g = crowdGain.gain; g.cancelScheduledValues(t0); g.setValueAtTime(g.value, t0); g.linearRampToValueAtTime(0.05 + 0.25 * (k || 1), t0 + 0.15); g.exponentialRampToValueAtTime(0.05, t0 + 1.8); },
         ooh() { if (!crowdGain) return; tone(330, 0.7, 'sine', 0.04, 220, 0.15); this.cheer(0.5); }
       };
-      return { init, play(n, k) { if (!on || !ac) return; try { P[n](k); } catch (e) {} }, get on() { return on; }, set(v) { on = v; if (window.HW_ARC_SOUND) window.HW_ARC_SOUND(v); try { localStorage.setItem('arcSound', v ? 'on' : 'off'); } catch (e) {} if (master) master.gain.value = v ? 0.55 : 0; }, stop() { try { if (ac) ac.close(); } catch (e) {} ac = null; } };
+      // menu button blip: its own little path, so it is heard even when the button leaves the game
+      function blip() {
+        try {
+          const b = on() && shared(); if (!b) return;
+          const c = b.ctx, t0 = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.type = 'square'; o.frequency.setValueAtTime(660, t0); o.frequency.setValueAtTime(990, t0 + 0.035);
+          env(g, t0, 0.005, 0.045, 0.075); o.connect(g); g.connect(b.out); o.onended = () => g.disconnect(); o.start(t0); o.stop(t0 + 0.09);
+        } catch (e) {}
+      }
+      return { init, blip, play(n, k) { if (!on() || !master || ac.state !== 'running') return; try { P[n](k); } catch (e) {} },
+        sync() { if (master) { master.gain.cancelScheduledValues(0); master.gain.value = on() ? LEVEL : 0; } },
+        stop() { dead = true; try { if (crowd) { crowd.stop(); crowd.disconnect(); crowdGain.disconnect(); } if (master) master.disconnect(); } catch (e) {} crowd = crowdGain = master = null; } };
     })();
+    // the Music and Sound effects switches (shown in the pause header and on the matchup screen)
+    const sndButtons = () => (window.HW_SOUND ? [['music', 'Music'], ['fx', 'Sound effects']].map(([k, n]) => `<button class="snd-sw" data-snd="${k}" aria-pressed="${!!window.HW_SOUND.on[k]}">${n}: ${window.HW_SOUND.on[k] ? 'On' : 'Off'}</button>`).join('') : '');
+    function sndSwitch(k) { window.HW_SOUND.toggle(k); SFX.sync(); SFX.init(); SFX.blip(); }
+    ui.addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.dataset.snd && b.closest('.arc-menu, .arc-match, .arc-end, .arc-pause')) SFX.blip(); }, true);
     const sndSeen = { swish: null, rim: null, msgN: 0, state: '', pop: null, sec: 99 }; let dribT = 0, squeakT = 0;
     // play sounds for whatever happened since the last frame
     function sounds(dt) {
-      if (!SFX.on) return;
+      // runs even with effects off (play() stays quiet then), so turning them on never replays something old
       if (game.netSwish && game.netSwish !== sndSeen.swish) { sndSeen.swish = game.netSwish; SFX.play('swish'); }
       if (game.rimHit && game.rimHit !== sndSeen.rim) { sndSeen.rim = game.rimHit; SFX.play(game.rimHit.glass ? 'glass' : 'rim'); }
       if (game.pop && game.pop !== sndSeen.pop) { sndSeen.pop = game.pop; SFX.play('cheer', game.pop.pts >= 3 ? 1.3 : game.pop.pts === 1 ? 0.4 : 0.9); }
@@ -7270,7 +7308,7 @@ const ARC = (() => {
     // keyboard: arrows/WASD move · J hold shoot (tap = pump fake) · K pass (hold = lob) / steal · Q E crossover · H hesitate · F step-back · R spin · L switch · C charge · Space jump/block · P or Esc pause
     const kd = e => {
       if (e.repeat) return; const k = e.key.toLowerCase(); keys[k] = true;
-      if (k === 'p' || k === 'escape') { paused ? resume() : pause(); return; }
+      if (k === 'p' || k === 'escape') { if (!match && !game.over) SFX.blip(); paused ? resume() : pause(); return; }
       if (paused) return;
       if (k === 'j') pressDown('kj', mode === 'off' ? 'shoot' : 'block');
       if (k === 'k') pressDown('kk', mode === 'off' ? 'pass' : mode === 'offb' ? 'call' : 'steal');
@@ -7339,6 +7377,7 @@ const ARC = (() => {
     function renderMenu() {
       if (!menu) { menu = document.createElement('div'); menu.className = 'arc-menu'; ui.appendChild(menu);
         menu.addEventListener('click', e => {
+          const s = e.target.closest('[data-snd]'); if (s) return sndSwitch(s.dataset.snd);
           const t = e.target.closest('[data-m]'); if (t) { const v = t.dataset.m;
             if (v === 'resume') return resume();
             if (v === 'simquit') confirmQuit = !confirmQuit;
@@ -7350,7 +7389,6 @@ const ARC = (() => {
             else if (v === 'bs0' || v === 'bs1') boxSide = +v[2];
             else if (v === 'auto') { if (game.user != null && !game.lock) game.autoSub[game.user] = !game.autoSub[game.user]; }
             else if (v === 'tips') { showTips = !showTips; if (!showTips) tipEl.classList.remove('on'); }
-            else if (v === 'snd') { SFX.set(!SFX.on); SFX.init(); }
             else if (v === 'autod') { game.autoDef = !game.autoDef; try { localStorage.setItem('arcAutoD', game.autoDef ? 'on' : 'off'); } catch (e2) {} }
             else if (v === 'cam') { camFar = !camFar; try { localStorage.setItem('arcCam', camFar ? 'far' : 'close'); } catch (e2) {} size(); }
             else { tab = v; toMsg = ''; }
@@ -7373,11 +7411,11 @@ const ARC = (() => {
         <p class="note">${T.side === game.user && game.lock ? 'You play one player: your coach makes the changes. He rests you when you get tired and puts you back in when you have your legs.' : T.side === game.user ? (subMsg || 'Tap a starter, then a bench player to swap them. Energy drops while a player is on the floor (faster when he runs hard) and comes back on the bench. Tired players are slower and miss more.') : 'The other coach makes his own changes.'}</p>
         <div class="scroll"><table class="subs"><tr class="h"><th colspan="2">Starters</th><th>Energy</th><th>MIN</th><th>PTS</th><th>FLS</th>${COLS.map(c => `<th>${c}</th>`).join('')}</tr>${subRows(T, T.P, false)}
         <tr class="h"><th colspan="2">Bench</th><th>Energy</th><th>MIN</th><th>PTS</th><th>FLS</th>${COLS.map(c => `<th>${c}</th>`).join('')}</tr>${T.B.length ? subRows(T, T.B, true) : '<tr><td colspan="18">No bench players.</td></tr>'}</table></div>`;
-      else body = `<div class="set"><button data-m="snd">Sound: <b>${SFX.on ? 'On' : 'Off'}</b></button><button data-m="autod">Auto defense: <b>${game.autoDef ? 'On' : 'Off'}</b></button><p class="note">On: your defender guards his man by himself until you move him. You still jump, block and steal.</p><button data-m="cam">Camera: <b>${camFar ? 'Full court' : 'Close'}</b></button><p class="note">Full court zooms out so you can see the whole floor, like the original arcade view.</p>
+      else body = `<div class="set"><button data-m="autod">Auto defense: <b>${game.autoDef ? 'On' : 'Off'}</b></button><p class="note">On: your defender guards his man by himself until you move him. You still jump, block and steal.</p><button data-m="cam">Camera: <b>${camFar ? 'Full court' : 'Close'}</b></button><p class="note">Full court zooms out so you can see the whole floor, like the original arcade view.</p>
         ${game.lock ? '' : `<button data-m="auto">Auto substitutions for your team: <b>${game.user == null || game.autoSub[game.user] ? 'On' : 'Off'}</b></button>`}<p class="note"${game.lock ? ' hidden' : ''}>On: your coach rests tired players and brings starters back at dead balls. Off: you make every change yourself (fouled-out players still come out).</p>
         <button data-m="tips">Control tips: <b>${showTips ? 'On' : 'Off'}</b></button></div>`;
       const left = game.user != null ? game.timeouts[game.user] : 0;
-      menu.innerHTML = `<div class="mh">PAUSED</div><div class="mb"><div class="tabs">${game.user != null ? `<button data-m="timeout" class="to"${left > 0 ? '' : ' disabled'}>Call Timeout (${left})</button>` : ''}${TABS.map(([k2, n]) => `<button data-m="${k2}" class="${tab === k2 ? 'on' : ''}">${n}</button>`).join('')}</div><div class="pane">${body}</div></div>
+      menu.innerHTML = `<div class="mh mhs"><span>PAUSED</span>${sndButtons()}</div><div class="mb"><div class="tabs">${game.user != null ? `<button data-m="timeout" class="to"${left > 0 ? '' : ' disabled'}>Call Timeout (${left})</button>` : ''}${TABS.map(([k2, n]) => `<button data-m="${k2}" class="${tab === k2 ? 'on' : ''}">${n}</button>`).join('')}</div><div class="pane">${body}</div></div>
         <div class="mf">${confirmQuit ? `<div class="sq"><button data-m="sim">Sim to the end</button><button data-m="quit">${game.real ? 'Quit (sim the rest)' : 'Quit game'}</button><button data-m="simquit">Cancel</button></div>` : '<button data-m="simquit">Sim / Quit</button>'}<button data-m="resume" class="go">Resume</button></div>`;
       fillPortraits(menu);
     }
@@ -7387,7 +7425,8 @@ const ARC = (() => {
     function showMatchup() {
       paused = true; ui.classList.toggle('watch', game.userSide == null); prewarm();
       if (!match) { match = document.createElement('div'); match.className = 'arc-match'; ui.appendChild(match);
-        match.addEventListener('click', e => { const b2 = e.target.closest('[data-k]'); if (b2) { const k = b2.dataset.k;
+        match.addEventListener('click', e => { const s = e.target.closest('[data-snd]'); if (s) return sndSwitch(s.dataset.snd);
+          const b2 = e.target.closest('[data-k]'); if (b2) { const k = b2.dataset.k;
           if (k === 'tip') { SFX.init(); match.remove(); match = null; paused = false; return; }
           if (k.startsWith('d:')) { game.diff = +k.slice(2); try { localStorage.setItem('arcDiff', k.slice(2)); } catch (e2) {} return showMatchup(); }
           if (k.startsWith('q:')) { game.qsec = +k.slice(2); game.clock = game.qsec; return showMatchup(); }
@@ -7396,7 +7435,7 @@ const ARC = (() => {
       const me = game.user != null ? game.user : 0, T0 = game.T[0], T1 = game.T[1];
       const five = T => `<div class="five">${T.P.map(pl => { const pc2 = portrait(pl); return `<div class="pc"><img src="${pc2.toDataURL()}" alt=""><div class="st">${stars(pl.p.ovr)}</div><b>${pl.p.name}</b><span>${pl.p.pos} #${pl.num}</span></div>`; }).join('')}</div>`;
       const sw = (T, k) => { const c1 = k === 'home' ? '#f4f1ea' : k === 'away' ? T.pri : T.sec, c2 = k === 'home' ? T.pri : k === 'away' ? T.sec : T.pri; return `<span class="sw" style="background:${c1};border-color:${c2}"></span>`; };
-      match.innerHTML = `<div class="mh mhb"><span>TONIGHT'S MATCHUP</span><button data-k="tip" class="go">${game.userSide == null ? 'Watch ▶' : 'Tip off ▶'}</button></div>
+      match.innerHTML = `<div class="mh mhb"><span>TONIGHT'S MATCHUP</span>${sndButtons()}<button data-k="tip" class="go">${game.userSide == null ? 'Watch ▶' : 'Tip off ▶'}</button></div>
         <div class="sides">${five(T0)}${five(T1)}</div>
         <div class="banner"><div class="tm" style="background:${T0.pri}"><b>${(T0.city || '').toUpperCase()}</b><b>${(T0.nick || T0.name).toUpperCase()}</b><span>${T0.rec || ''}</span></div><div class="vs">VS</div>
           <div class="tm r" style="background:${T1.pri}"><b>${(T1.city || '').toUpperCase()}</b><b>${(T1.nick || T1.name).toUpperCase()}</b><span>${T1.rec || ''}</span></div><div class="at">${(T0.city || '').toUpperCase()}</div></div>
@@ -8433,7 +8472,7 @@ const HELP = [
 { id: 'data', t: 'Data tab, saving and installing', tabs: ['data'], b: `
 <ul>
 <li><b>Saving.</b> Your league saves on this device automatically after every action, separately from Gridiron GM. Use <b>Download backup</b> before clearing Safari data or switching devices, and import it to restore.</li>
-<li><b>Sound.</b> Music changes with the time of year: a hip-hop beat in the front office, the arena organ during the season, the playoffs, draft night and a slower tune for the summer. You also hear wins, losses, signings, trades, cuts and a title. Turn <b>Music</b> and <b>Sound effects</b> on or off separately at the top of the Data tab. Sound starts after your first tap, and the iPhone's silent switch mutes it. Arcade games keep their own Sound setting in the pause menu.</li>
+<li><b>Sound.</b> Music changes with the time of year: a hip-hop beat in the front office, the arena organ during the season, the playoffs, draft night and a slower tune for the summer. You also hear wins, losses, signings, trades, cuts and a title. Turn <b>Music</b> and <b>Sound effects</b> on or off separately with the note and speaker buttons at the top of the screen, or on the Data tab. In arcade games the same two switches are on the matchup screen and at the top of the pause menu: Music is the arena organ, and Sound effects covers everything else, the crowd included. Your choice is remembered. Sound starts after your first tap, and the iPhone's silent switch mutes it.</li>
 <li><b>Difficulty.</b> <b>Rookie</b>: AI teams accept slightly lopsided trades, send generous offers, scout less, and your team gets a small edge on game night. <b>Pro</b>: fair trades and offers, no edge. <b>All-Star</b>: AI teams want a clear win in every trade, lowball offers, scout more, adjust their game plan to yours every night, and your team plays at a small disadvantage. You can change it any time.</li>
 <li><b>Built-in data.</b> Every real roster, season and draft since 1975-76 is built in and stored on the device, so the game works offline. The import tools are optional and only fill gaps.</li>
 <li><b>Install on iPad.</b> In Safari, tap Share, then <b>Add to Home Screen</b>. It then opens full-screen like an app and works without a connection.</li>
@@ -8482,7 +8521,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-12-29b';
+const APP_VERSION = '2026-12-29c';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
@@ -8571,9 +8610,12 @@ function phaseLabel() {
 }
 
 /* ---------- music and sound effects (the tunes are in the sound section; everything is made live, no audio files) ---------- */
+if (window.GameSound) GameSound.carryArcSound();
 const SOUND = window.GameSound ? GameSound.createSound({ key: 'hw', songs: GameSound.SONGS, fx: GameSound.FX, musicLevel: 0.42 }) : { music() {}, sfx() {}, toggle() {}, on: {} };
-let sndPrev = null, sndDone = false, sndArcade = false;
+let sndPrev = null, sndDone = false, sndArcade = false, sndRefused = false;
 const fxPlay = (n, a) => { sndDone = true; SOUND.sfx(n, a); };
+// Pass an action's error message through: if there is one, the next redraw plays the refusal buzz
+const refuse = e => { if (e) sndRefused = true; return e; };
 const sndTeam = () => L ? (L.career ? HC.team(L) : L.user) : -9;
 // Which music fits the time of year
 function playMusic() {
@@ -8593,6 +8635,7 @@ function sndRecord() {
 function soundCheck() {
   playMusic();
   const now = L ? sndRecord() : null, was = sndPrev, m = ui.msg || ''; sndPrev = now;
+  if (sndRefused) { sndRefused = false; return fxPlay('no'); }
   if (now && was && now.L === was.L && now.id === was.id && now.y === was.y) {
     const dw = now.w - was.w, dl = now.l - was.l;
     if (now.title && !was.title) return fxPlay('title');
@@ -8603,12 +8646,28 @@ function soundCheck() {
   if (/^Trade accepted|accepted the trade\.|^It's done:|^Traded\./.test(m)) return fxPlay('trade');
   if (/released|waiver|^Released|^Coach fired|^Bought out/i.test(m)) return fxPlay('release');
 }
-const soundCard = () => `<section class="card"><h3>Sound</h3><div class="seg">${[['music', 'Music'], ['fx', 'Sound effects']].map(([k, n]) => `<button class="${SOUND.on[k] ? 'on' : ''}" data-act="sound" data-id="${k}" aria-pressed="${!!SOUND.on[k]}">${n} ${SOUND.on[k] ? 'on' : 'off'}</button>`).join('')}</div></section>`;
-// Arcade games have their own crowd and buzzer; the arena organ plays along unless sound is off there
-const arcStart = ARC.start, arcSoundOn = () => { try { return localStorage.getItem('arcSound') !== 'off'; } catch (e) { return true; } };
-window.HW_ARC_SOUND = on => { if (sndArcade) SOUND.music(on ? 'arena' : null); };
+const soundCard = () => `<section class="card"><h3>Sound</h3><div class="seg">${[['music', 'Music'], ['fx', 'Sound effects']].map(([k, n]) => `<button class="${SOUND.on[k] ? 'on' : ''}" data-act="sound" data-id="${k}" data-snd="${k}" aria-pressed="${!!SOUND.on[k]}">${n} ${SOUND.on[k] ? 'on' : 'off'}</button>`).join('')}</div></section>`;
+// The two switches, as small icon buttons in the top bar
+const SND_NAME = { music: 'Music', fx: 'Sound effects' };
+const SND_ICON = { music: '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>', fx: '<path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>' };
+const sndLabel = k => `${SND_NAME[k]} ${SOUND.on[k] ? 'on' : 'off'}`;
+const topButtons = () => `<div class="top-btns">${['music', 'fx'].map(k => `<button class="help-btn snd-btn ${SOUND.on[k] ? '' : 'off'}" data-act="sound" data-id="${k}" data-snd="${k}" aria-label="${SND_NAME[k]}" title="${sndLabel(k)}" aria-pressed="${!!SOUND.on[k]}"><svg viewBox="0 0 24 24" aria-hidden="true">${SND_ICON[k]}<path class="slash" d="M3 3l18 18"/></svg></button>`).join('')}<button class="help-btn ${ui.tab === 'help' ? 'on' : ''}" data-act="help" aria-label="Help and game manual">?</button></div>`;
+// Flip a switch and update every one on screen, without redrawing the page
+function toggleSound(which) {
+  SOUND.toggle(which);
+  document.querySelectorAll('[data-snd]').forEach(b => {
+    const k = b.dataset.snd, on = !!SOUND.on[k];
+    b.setAttribute('aria-pressed', on);
+    if (b.classList.contains('snd-btn')) { b.classList.toggle('off', !on); b.title = sndLabel(k); }
+    else if (b.classList.contains('snd-sw')) b.textContent = `${SND_NAME[k]}: ${on ? 'On' : 'Off'}`;
+    else { b.classList.toggle('on', on); b.textContent = sndLabel(k); }
+  });
+}
+// Arcade games have their own crowd and effects, made with this context and these settings
+window.HW_SOUND = { on: SOUND.on, toggle: toggleSound, bus: () => (SOUND.bus ? SOUND.bus() : null) };
+const arcStart = ARC.start;
 ARC.start = o => {
-  sndArcade = true; window.HW_ARC_SOUND(arcSoundOn());
+  sndArcade = true; SOUND.music('arena');
   return arcStart(Object.assign({}, o, { onExit: g => { sndArcade = false; playMusic(); if (o.onExit) o.onExit(g); } }));
 };
 
@@ -8619,7 +8678,7 @@ function render() {
   $('#top').innerHTML = `<div class="top-inner">
     <div class="crest">${t ? esc(t.abbr) : 'GM'}</div>
     <div class="top-txt"><div class="top-team">${t ? esc(tname(t)) : 'Hardwood GM'}</div><div class="top-sub">${esc(phaseLabel())}${t && ['regular', 'playoffs'].includes(L.phase) ? ' · ' + rec(t) : ''}</div></div>
-    <button class="help-btn ${ui.tab === 'help' ? 'on' : ''}" data-act="help" aria-label="Help and game manual">?</button></div>`;
+    ${topButtons()}</div>`;
   const nOff = L ? (L.offers || []).filter(o => G.offerValid(L, o)).length : 0;
   $('#tabs').innerHTML = TABS.map(([k, n]) => `<button class="tab ${ui.tab === k ? 'on' : ''}" data-act="tab" data-id="${k}"${!L && k !== 'data' && k !== 'home' ? ' disabled' : ''}>${n}${k === 'moves' && nOff ? `<span class="badge">${nOff}</span>` : ''}</button>`).join('');
   const view = { home: vHome, roster: vRoster, stats: vStats, league: vLeague, moves: vMoves, coach: vCoach, data: vData, help: vHelp }[ui.tab] || vHome;
@@ -9794,7 +9853,7 @@ function careerRender() {
     $('#top').innerHTML = `<div class="top-inner">
       <div class="crest">${t ? esc(t.abbr) : c && c.stage === 'predraft' ? 'DRAFT' : L ? (c.done ? 'RET' : 'FA') : 'PRO'}</div>
       <div class="top-txt"><div class="top-team">${p ? esc(p.name) : 'Career mode'}</div><div class="top-sub">${L ? esc(cPhase()) + (t && ['regular', 'playoffs'].includes(L.phase) ? ' · ' + esc(t.abbr) + ' ' + rec(t) : '') : 'Play one career, start to finish'}</div></div>
-      <button class="help-btn ${ui.tab === 'help' ? 'on' : ''}" data-act="help" aria-label="Help and game manual">?</button></div>`;
+      ${topButtons()}</div>`;
     if (!C_TABS.some(([k]) => k === ui.tab) && ui.tab !== 'help') ui.tab = 'home';
     $('#tabs').innerHTML = C_TABS.map(([k, n]) => `<button class="tab ${ui.tab === k ? 'on' : ''}" data-act="tab" data-id="${k}"${!L && k !== 'data' && k !== 'home' ? ' disabled' : ''}>${n}</button>`).join('');
     const view = { home: cHome, games: cGames, team: cTeam, stats: vStats, league: vLeague, data: cData, help: vHelp }[ui.tab] || cHome;
@@ -10207,7 +10266,7 @@ function careerAct(a, el) {
     case 'c-new': {
       const cr = ui.cr; ['name', 'college', 'home'].forEach(k => { const el = $('#cr-' + k); if (el) cr[k] = el.value; });
       const nm = cr.type === 'real' ? cr.real : (cr.name || '').trim();
-      if (!nm) { flash('Give your player a name first.'); return; }
+      if (!nm) { flash(refuse('Give your player a name first.')); return; }
       if (cr.cont && L && L.career && L.career.done) {
         careerBusy(`Getting the league to the ${cr.year} draft…`, () => {
           const e = HC.careerContinue(L, imp, { type: cr.type, name: nm, pos: cr.pos, ht: cr.ht, wt: cr.wt, college: cr.college, home: cr.home, ans: cr.ans, nat: cr.type === 'real' ? (cr.nat || HC.realCountry(nm)) : null });
@@ -10234,38 +10293,38 @@ function careerAct(a, el) {
     case 'c-po': careerBusy('Simulating the playoffs…', () => { HC.simPlayoffs(L); window.scrollTo(0, 0); }); return 'async';
     case 'c-off': careerBusy('The draft and free agency…', () => { const e = HC.startDraft(L, imp) || HC.runDraft(L, imp); if (e) flash(e); window.scrollTo(0, 0); }); return 'async';
     case 'c-gy': ui.cgYear = +id; break;
-    case 'c-offer': { const e = HC.chooseOffer(L, +id); flash(e || L.career.last || (L.career.feed[0] && L.career.feed[0].s) || 'Signed.'); window.scrollTo(0, 0); track('career-signed'); break; }
-    case 'c-oly': { const e = HC.olympics(L, id === '1'); if (e) flash(e); break; }
-    case 'c-ask': { const e = HC.ask(L, id); if (e) flash(e); break; }
-    case 'c-raise': { const e = HC.askRaise(L); if (e) flash(e); break; }
-    case 'c-endhold': { const e = HC.endHoldout(L); if (e) flash(e); break; }
-    case 'c-untreq': { const e = HC.withdrawTrade(L); if (e) flash(e); break; }
+    case 'c-offer': { const e = refuse(HC.chooseOffer(L, +id)); flash(e || L.career.last || (L.career.feed[0] && L.career.feed[0].s) || 'Signed.'); window.scrollTo(0, 0); track('career-signed'); break; }
+    case 'c-oly': { const e = refuse(HC.olympics(L, id === '1')); if (e) flash(e); break; }
+    case 'c-ask': { const r0 = c.rel == null ? 55 : c.rel, e = refuse(HC.ask(L, id)); if (e) flash(e); else if (id !== 'team' && (c.rel < r0 || c.rel === 0)) sndRefused = true; break; }   // a "no" from the coach costs trust
+    case 'c-raise': { const no0 = c.raiseNo, e = refuse(HC.askRaise(L)); if (e) flash(e); else if (c.raiseNo !== no0) sndRefused = true; break; }
+    case 'c-endhold': { const e = refuse(HC.endHoldout(L)); if (e) flash(e); break; }
+    case 'c-untreq': { const e = refuse(HC.withdrawTrade(L)); if (e) flash(e); break; }
     case 'c-leg': ui.legOpen = !ui.legOpen; break;
     case 'c-dismiss': HC.dismiss(L, id); break;
     case 'c-next': ui.cr = { type: 'created', pos: 'SG', name: '', college: '', home: '', ans: {}, cont: true }; window.scrollTo(0, 0); break;
     case 'c-cancel': ui.cr = null; break;
-    case 'c-pw': { const e = HC.askToTrade(L, +(ui.pwSel != null ? ui.pwSel : id)); flash(e || (L.career.feed[0] && L.career.feed[0].s)); ui.pwOpen = false; window.scrollTo(0, 0); break; }
-    case 'c-pwdeal': { const e = HC.takePower(L, +id); flash(e || (L.career.feed[0] && L.career.feed[0].s)); window.scrollTo(0, 0); break; }
-    case 'c-pwpass': { const e = HC.passPower(L); if (e) flash(e); break; }
-    case 'c-deal': { const e = HC.takeDeal(L, +id); flash(e || (L.career.feed[0] && L.career.feed[0].s)); window.scrollTo(0, 0); break; }
-    case 'c-pass': { const e = HC.passDeals(L); if (e) flash(e); break; }
-    case 'c-bo': { const e = HC.acceptBuyout(L, +id); flash(e || (L.career.feed[0] && L.career.feed[0].s)); window.scrollTo(0, 0); break; }
-    case 'c-nobo': { const e = HC.declineBuyout(L); if (e) flash(e); break; }
+    case 'c-pw': { const e = refuse(HC.askToTrade(L, +(ui.pwSel != null ? ui.pwSel : id))); if (!e && !(c.pw && c.pw.open)) sndRefused = true; flash(e || (L.career.feed[0] && L.career.feed[0].s)); ui.pwOpen = false; window.scrollTo(0, 0); break; }
+    case 'c-pwdeal': { const e = refuse(HC.takePower(L, +id)); flash(e || (L.career.feed[0] && L.career.feed[0].s)); window.scrollTo(0, 0); break; }
+    case 'c-pwpass': { const e = refuse(HC.passPower(L)); if (e) flash(e); break; }
+    case 'c-deal': { const e = refuse(HC.takeDeal(L, +id)); flash(e || (L.career.feed[0] && L.career.feed[0].s)); window.scrollTo(0, 0); break; }
+    case 'c-pass': { const e = refuse(HC.passDeals(L)); if (e) flash(e); break; }
+    case 'c-bo': { const e = refuse(HC.acceptBuyout(L, +id)); flash(e || (L.career.feed[0] && L.career.feed[0].s)); window.scrollTo(0, 0); break; }
+    case 'c-nobo': { const e = refuse(HC.declineBuyout(L)); if (e) flash(e); break; }
     default: return;
   }
 }
 // confirm buttons that belong to career mode
 function careerConfirm(id) {
-  if (id === 'kRetire') { const e = HC.retire(L); flash(e || 'You have retired. Thanks for the memories.'); track('career-retired'); return true; }
-  if (id === 'kMarket') { const e = HC.testMarket(L); flash(e || 'You turned everything down. Teams bid during free agency.'); return true; }
-  if (id === 'kHold') { const e = HC.holdOut(L); flash(e || 'You are holding out.'); return true; }
+  if (id === 'kRetire') { const e = refuse(HC.retire(L)); flash(e || 'You have retired. Thanks for the memories.'); track('career-retired'); return true; }
+  if (id === 'kMarket') { const e = refuse(HC.testMarket(L)); flash(e || 'You turned everything down. Teams bid during free agency.'); return true; }
+  if (id === 'kHold') { const e = refuse(HC.holdOut(L)); flash(e || 'You are holding out.'); return true; }
   if (id.startsWith('kGM-')) {
-    const e = HC.careerToGM(L, +id.slice(4)); if (e) { flash(e); return true; }
+    const e = refuse(HC.careerToGM(L, +id.slice(4))); if (e) { flash(e); return true; }
     DB.set('career', null); ui.mode = 'gm'; ui.tab = 'home'; ui.hasGM = true; ui.box = null; ui.cr = null;
     flash(`You're the general manager of the ${tname(L.teams[L.user])}. Your career league is now your GM league.`); track('career-to-gm');
     return true;
   }
-  if (id.startsWith('kTr-')) { const e = HC.requestTrade(L, id.slice(4)); flash(e || 'You asked for a trade.'); track('career-trade-request'); return true; }
+  if (id.startsWith('kTr-')) { const e = refuse(HC.requestTrade(L, id.slice(4)));flash(e || 'You asked for a trade.'); track('career-trade-request'); return true; }
   return false;
 }
 function careerChange(t) {
@@ -10342,26 +10401,26 @@ function act(a, el) {
       if (careerConfirm(id)) { /* career mode */ }
       else if (id === 'reset') { const car = !!(L && L.career); if (!car) ui.hasGM = false; DB.set(saveKey(), null); L = null; ui.tab = 'home'; flash(car ? 'Career deleted. Set up a new one below.' : 'League deleted. Your imported data is still here.'); }
       else if (id === 'clearImp') { IM = { pg: {}, adv: {}, drafts: {}, future: {} }; flash('Imported data cleared.'); }
-      else if (id.startsWith('fire')) { const e = G.fireCoach(L, id.slice(4)); flash(e || 'Coach fired. Hire a replacement before opening night.'); }
+      else if (id.startsWith('fire')) { const e = refuse(G.fireCoach(L, id.slice(4)));flash(e || 'Coach fired. Hire a replacement before opening night.'); }
       else if (id.startsWith('rls')) { const pid = +id.slice(3); G.release(L, pid, { stretch: true }); ui.open = null; flash(waivedMsg(L.players[pid], true)); }
-      else if (id.startsWith('buy')) { const e = G.buyout(L, +id.slice(3)); ui.open = null; flash(e || 'Bought out. He is a free agent; what you still pay him is on your payroll as dead money.'); }
+      else if (id.startsWith('buy')) { const e = refuse(G.buyout(L, +id.slice(3)));ui.open = null; flash(e || 'Bought out. He is a free agent; what you still pay him is on your payroll as dead money.'); }
       else if (id.startsWith('rel')) { const pid = +id.slice(3); G.release(L, pid); ui.open = null; flash(waivedMsg(L.players[pid], false)); }
       break;
     case 'newDiff': ui.newDiff = id; break;
     case 'setDiff': G.setDifficulty(L, id); flash(`Difficulty is now ${G.DIFF[id].name}.`); break;
     case 'newLeague': L = G.newLeague(IX(), $('#pickTeam').value, { diff: ui.newDiff || 'pro', start: G.startYears(IX()).includes(ui.startYear) ? ui.startYear : 1976 }); ui.tab = 'home'; flash(`Welcome to the ${tname(me())}.`); break;
     case 'xdBegin': G.beginXD(L); break;
-    case 'xdPick': { const e = G.xdPick(L, +id); if (e) flash(e); G.xdAI(L); break; }
+    case 'xdPick': { const e = refuse(G.xdPick(L, +id));if (e) flash(e); G.xdAI(L); break; }
     case 'xdAuto': G.xdAI(L, true); break;
     case 'xdStop': G.xdStop(L); G.xdAI(L); break;
     case 'xdMore': ui.xdShow = (ui.xdShow || 40) + 40; break;
     case 'xdEnd': G.endXD(L, IX()); ui.draftGrp = 'ALL'; ui.draftShow = 60; flash('The draft is open.'); break;
     case 'dispBegin': G.beginDispersal(L); break;
-    case 'dispPick': { const e = G.dispPick(L, +id); if (e) flash(e); G.dispAI(L); break; }
+    case 'dispPick': { const e = refuse(G.dispPick(L, +id));if (e) flash(e); G.dispAI(L); break; }
     case 'dispPass': G.dispPass(L); G.dispAI(L); break;
     case 'dispEnd': G.endDispersal(L); flash('Training camp is open.'); break;
-    case 'erving': { const e = G.answerErving(L, id === '1'); if (e) flash(e); break; }
-    case 'decide': { const [key, k] = id.split('|'); const e = G.answerDecision(L, key, k); flash(e || 'Decision made. Details are on the wire.'); break; }
+    case 'erving': { const e = refuse(G.answerErving(L, id === '1')); if (e) flash(e); break; }
+    case 'decide': { const [key, k] = id.split('|'); const e = refuse(G.answerDecision(L, key, k));flash(e || 'Decision made. Details are on the wire.'); break; }
     case 'recKey': ui.recKey = id; break;
     case 'recPo': ui.recPo = id; break;
     case 'clsOpen': ui.clsOpen = !ui.clsOpen; ui.clsShow = 40; break;
@@ -10377,10 +10436,10 @@ function act(a, el) {
     case 'helpBack': ui.tab = ui.helpFrom && ui.helpFrom !== 'help' ? ui.helpFrom : 'home'; window.scrollTo(0, 0); break;
     case 'helpGo': ui.helpOpen = id; ui.helpScroll = id; if (ui.tab !== 'help') { ui.helpFrom = ui.tab; ui.tab = 'help'; } break;
     case 'clsMore': ui.clsShow = (ui.clsShow || 40) + 40; break;
-    case 'sat': { const r = G.signAndTrade(L, +id); flash(r.msg); break; }
+    case 'sat': { const r = G.signAndTrade(L, +id); if (!r.offers.length) sndRefused = true; flash(r.msg); break; }
     case 'recCar': ui.recCar = id; break;
     case 'autocut': G.cutTo(L, L.user, G.rules(L.year).rosterMax); break;
-    case 'startSeason': { const e = G.startRegular(L, IX()); if (e) flash(e); break; }
+    case 'startSeason': { const e = refuse(G.startRegular(L, IX()));if (e) flash(e); break; }
     case 'simNext': G.simNextGame(L); break;
     case 'arcReal': arcReal(); return;
     case 'look': { const p = L.players[id] || Object.values(L.players).find(x => x.id === id); if (p) { const k = el.dataset.k; if (k === 'reset') delete p.look; else { const [f, v] = k.split(':'); p.look = Object.assign({}, p.look, { [f]: +v }); } } break; }
@@ -10390,44 +10449,44 @@ function act(a, el) {
     case 'simPlayoffs': { let g = 0; while (L.phase === 'playoffs' && g++ < 200) G.simPlayoffDay(L); break; }
     case 'startDraft': if (L.fired) break; G.startDraft(L, IX()); ui.draftGrp = 'ALL'; ui.draftShow = 60; break;
     case 'beginDraft': G.beginDraft(L); break;
-    case 'scout': { const e = G.scoutPlayer(L, +id); if (e) flash(e); break; }
+    case 'scout': { const e = refuse(G.scoutPlayer(L, +id));if (e) flash(e); break; }
     case 'draftMore': ui.draftShow = (ui.draftShow || 60) + 60; break;
     case 'toMyPick': G.draftUntilUser(L); break;
     case 'autoPick': G.aiPick(L); G.draftUntilUser(L); break;
     case 'draftPick': G.makePick(L, +id); G.draftUntilUser(L); break;
     case 'draftRest': G.draftAll(L); break;
     case 'endDraft': G.endDraft(L, IX()); break;
-    case 'nextSeason': { const e = G.startNextSeason(L); if (e) flash(e); break; }
+    case 'nextSeason': { const e = refuse(G.startNextSeason(L));if (e) flash(e); break; }
     case 'chip': ui[el.dataset.key] = id; if (el.dataset.key === 'draftGrp') ui.draftShow = 60; break;
     case 'open': ui.open = ui.open === +id ? null : +id; ui.confirm = null; break;
     case 'lg': ui.lg = id; break;
     case 'lead': ui.leadKey = id; break;
     case 'week': ui.resWeek = +id; break;
     case 'resMine': ui.resMine = id === '1'; break;
-    case 'sign': { const e = G.sign(L, +id); flash(e || 'Signed.'); break; }
-    case 'topt': { const e = G.teamOption(L, +id, el.dataset.k === '1'); flash(e || (el.dataset.k === '1' ? 'Option picked up.' : 'Option declined. He is now an expiring contract.')); break; }
-    case 'claim': { const p = L.players[+id], on = !(p && p.waiv && p.waiv.user); const e = G.claimWaiver(L, +id, on); flash(e || (on ? 'Claim placed. The worst record among teams that claim him gets him.' : 'Claim withdrawn.')); break; }
-    case 'resign': { const e = G.resign(L, +id); flash(e || 'Re-signed.'); break; }
-    case 'letGo': { const e = G.letGo(L, +id); flash(e || 'Released to free agency.'); break; }
-    case 'matchSheet': { const e = G.matchSheet(L, +id); flash(e || 'Offer matched. He stays.'); break; }
-    case 'declineSheet': { const e = G.declineSheet(L, +id); flash(e || 'He leaves.'); break; }
-    case 'sheet': { const e = G.sendSheet(L, +id); flash(e || 'His team did not match. He is yours.'); break; }
-    case 'advanceFA': { const e = G.advanceFA(L); if (e) flash(e); break; }
+    case 'sign': { const e = refuse(G.sign(L, +id)); flash(e || 'Signed.'); break; }
+    case 'topt': { const e = refuse(G.teamOption(L, +id, el.dataset.k === '1')); flash(e || (el.dataset.k === '1' ? 'Option picked up.' : 'Option declined. He is now an expiring contract.')); break; }
+    case 'claim': { const p = L.players[+id], on = !(p && p.waiv && p.waiv.user); const e = refuse(G.claimWaiver(L, +id, on)); flash(e || (on ? 'Claim placed. The worst record among teams that claim him gets him.' : 'Claim withdrawn.')); break; }
+    case 'resign': { const e = refuse(G.resign(L, +id)); flash(e || 'Re-signed.'); break; }
+    case 'letGo': { const e = refuse(G.letGo(L, +id)); flash(e || 'Released to free agency.'); break; }
+    case 'matchSheet': { const e = refuse(G.matchSheet(L, +id)); flash(e || 'Offer matched. He stays.'); break; }
+    case 'declineSheet': { const e = refuse(G.declineSheet(L, +id)); flash(e || 'He leaves.'); break; }
+    case 'sheet': { const e = refuse(G.sendSheet(L, +id)); flash(e || 'His team did not match. He is yours.'); break; }
+    case 'advanceFA': { const e = refuse(G.advanceFA(L)); if (e) flash(e); break; }
     case 'mktMore': ui.mktShow = (ui.mktShow || 30) + 30; break;
-    case 'extend': { const e = G.extend(L, +id); flash(e || 'Extension signed.'); break; }
+    case 'extend': { const e = refuse(G.extend(L, +id)); flash(e || 'Extension signed.'); break; }
     case 'bid': {
       const k = el.dataset.key, p = L.players[+id], b = (L.fa.bids || {})[+id], ask = G.baseAsk(L, p);
       if (k === 'x') { G.withdrawBid(L, +id); break; }
       let sal = b ? b.sal : ask, yrs = b ? b.yrs : Math.max(1, Math.min(5, p.age <= 28 ? 4 : p.age <= 30 ? 3 : p.age <= 32 ? 2 : 1));
       if (k === 'sal+') sal += ask * 0.05; if (k === 'sal-') sal = Math.max(ask * 0.5, sal - ask * 0.05);
       if (k === 'yrs+') yrs = Math.min(5, yrs + 1); if (k === 'yrs-') yrs = Math.max(1, yrs - 1);
-      const e = G.placeBid(L, +id, sal, yrs); if (e) flash(e); break;
+      const e = refuse(G.placeBid(L, +id, sal, yrs)); if (e) flash(e); break;
     }
     case 'shop': ui.give = ['p:' + id]; ui.get = []; ui.tview = 'p'; ui.tab = 'moves'; break;
     case 'tview': ui.tview = id; break;
-    case 'acceptOffer': { const e = G.acceptOffer(L, +id); flash(e || 'Trade accepted.'); if (!e && L.phase === 'draft') G.draftUntilUser(L); break; }
-    case 'promise': { const e = G.promiseMinutes(L, +id); flash(e || 'Promise made. Play him 26+ minutes a game for six weeks.'); break; }
-    case 'talk': { const e = G.talkDown(L, +id); flash(e || 'He withdrew his request.'); break; }
+    case 'acceptOffer': { const e = refuse(G.acceptOffer(L, +id)); flash(e || 'Trade accepted.'); if (!e && L.phase === 'draft') G.draftUntilUser(L); break; }
+    case 'promise': { const e = refuse(G.promiseMinutes(L, +id)); flash(e || 'Promise made. Play him 26+ minutes a game for six weeks.'); break; }
+    case 'talk': { const e = refuse(G.talkDown(L, +id));flash(e || 'He withdrew his request.'); break; }
     case 'shopPick': { const r = G.shopPick(L); flash(r.msg); window.scrollTo(0, 0); break; }
     case 'callPick': { const D = L.draft, c = G.onClock(L); if (c == null) break; ui.tradeTeam = c; ui.tradeAll = false; ui.get = ['k:' + D.slotPick[D.pick]]; ui.give = []; ui.tview = 'k'; ui.tab = 'moves'; window.scrollTo(0, 0); flash(`Calling ${L.teams[c].city}. Their pick #${D.pick + 1} is selected. Add your picks or players under You send, then propose. Come back to the Office tab to keep drafting.`); break; }
     case 'rejectOffer': G.rejectOffer(L, +id); flash('Offer rejected.'); break;
@@ -10439,7 +10498,7 @@ function act(a, el) {
     case 'clearTrade': ui.give = []; ui.get = []; ui.mv = []; ui.wt = null; break;
     case 'whatTakes': { const tt = ui.tradeTeam == null || ui.tradeTeam === L.user ? L.teams.find(t => t.id !== L.user).id : ui.tradeTeam; const r = G.whatItTakes(L, tt, tradePkg(ui.get, false)); ui.wt = { tid: tt, key: ui.get.slice().sort().join(','), pkgs: r.pkgs, msg: r.msg }; track('what-it-takes'); break; }
     case 'wtLoad': { const o = ui.wt && ui.wt.pkgs[+id]; if (o) { ui.give = o.pkg.players.map(x => 'p:' + x).concat(o.pkg.picks.map(x => 'k:' + x)); ui.prot = {}; if (o.back) { ui.get = o.get.players.map(x => 'p:' + x).concat(o.get.picks.map(x => 'k:' + x)); } } break; }
-    case 'wtGo': { const o = ui.wt && ui.wt.pkgs[+id]; if (!o) break; const r = G.proposeTrade(L, ui.wt.tid, o.pkg, o.get); flash(r.msg); ui.tradeMsg = r.msg; ui.tradeOk = r.ok; if (r.ok) { ui.give = []; ui.get = []; ui.wt = null; } break; }
+    case 'wtGo': { const o = ui.wt && ui.wt.pkgs[+id]; if (!o) break; const r = G.proposeTrade(L, ui.wt.tid, o.pkg, o.get); flash(r.msg); ui.tradeMsg = r.msg; ui.tradeOk = r.ok; if (!r.ok) sndRefused = true; if (r.ok) { ui.give = []; ui.get = []; ui.wt = null; } break; }
     case 't3v': ui.t3v = +id; break;
     case 'mv': { // three-team builder: add or remove an item; it goes to the other team by default
       const from = +el.dataset.from, others = L.teams.filter(t => t.id !== L.user), tb = ui.tradeTeam == null || ui.tradeTeam === L.user || !L.teams[ui.tradeTeam] ? others[0].id : ui.tradeTeam;
@@ -10448,10 +10507,10 @@ function act(a, el) {
       break; }
     case 'mvTo': { const m = (ui.mv || []).find(x => x.key === id); if (!m) break; const others = L.teams.filter(t => t.id !== L.user), tb = ui.tradeTeam == null || ui.tradeTeam === L.user || !L.teams[ui.tradeTeam] ? others[0].id : ui.tradeTeam;
       const T = [L.user, tb, ui.t3], from = G.moveFrom(L, { t: id[0], id: +id.slice(2) }); m.to = T.find(x => x !== from && x !== m.to); break; }
-    case 'propose3': { const moves = (ui.mv || []).map(m => ({ t: m.key[0], id: +m.key.slice(2), to: m.to })); const r = G.proposeDeal(L, moves); flash(r.msg); if (r.ok) ui.mv = []; break; }
+    case 'propose3': { const moves = (ui.mv || []).map(m => ({ t: m.key[0], id: +m.key.slice(2), to: m.to })); const r = G.proposeDeal(L, moves); flash(r.msg); if (r.ok) ui.mv = []; else sndRefused = true; break; }
     case 'blockKind': ui.blockKind = id; break;
     case 'shopBlock': { const pk = sel => tradePkg(sel, true); const r = G.shopBlock(L, pk(ui.give), { kind: ui.blockKind || 'any', pos: ui.blockPos || 'ALL' }); flash(r.msg); if (r.offers.length) window.scrollTo(0, 0); break; }
-    case 'propose': { const pk = sel => tradePkg(sel, sel === ui.give); const tt = ui.tradeTeam == null || ui.tradeTeam === L.user ? L.teams.find(t => t.id !== L.user).id : ui.tradeTeam; const r = G.proposeTrade(L, tt, pk(ui.give), pk(ui.get)); flash(r.msg); ui.tradeMsg = r.msg; ui.tradeOk = r.ok; if (r.ok) { ui.give = []; ui.get = []; } break; }
+    case 'propose': { const pk = sel => tradePkg(sel, sel === ui.give); const tt = ui.tradeTeam == null || ui.tradeTeam === L.user ? L.teams.find(t => t.id !== L.user).id : ui.tradeTeam; const r = G.proposeTrade(L, tt, pk(ui.give), pk(ui.get)); flash(r.msg); ui.tradeMsg = r.msg; ui.tradeOk = r.ok; if (r.ok) { ui.give = []; ui.get = []; } else sndRefused = true; break; }
     case 'coach': me().coach[el.dataset.key] = el.dataset.key === 'rot' ? +id : id; break;
     case 'plan': G.setGamePlan(L, el.dataset.key, id || null); break;
     case 'dcMove': G.moveDepth(L, L.user, +id, +el.dataset.key); break;
@@ -10461,13 +10520,13 @@ function act(a, el) {
     case 'st': ui.st = id; ui.statPid = null; break;
     case 'box': ui.box = id || null; if (id) window.scrollTo(0, 0); break;
     case 'histYear': ui.histYear = +id; break;
-    case 'takeJob': { const e = G.takeJob(L, +id); flash(e || `Welcome to the ${tname(me())}.`); ui.tab = 'home'; break; }
-    case 'hire': { const e = G.hireCoach(L, +id); flash(e || 'Hired.'); break; }
-    case 'reneg': { const e = G.renegotiate(L, +id); flash(e || 'New deal signed.'); break; }
+    case 'takeJob': { const e = refuse(G.takeJob(L, +id)); flash(e || `Welcome to the ${tname(me())}.`); ui.tab = 'home'; break; }
+    case 'hire': { const e = refuse(G.hireCoach(L, +id)); flash(e || 'Hired.'); break; }
+    case 'reneg': { const e = refuse(G.renegotiate(L, +id));flash(e || 'New deal signed.'); break; }
     case 'stYear': ui.stYear = +id; break;
     case 'tsSort': ui.tsSort = id || 'w'; break;
     case 'statPlayer': ui.statPid = id ? +id : null; if (id) { ui.tab = 'stats'; ui.box = null; window.scrollTo(0, 0); } break;
-    case 'hurt': { const p = L.players[+id]; const e = G.setPlayHurt(L, +id, !p.playHurt); if (e) flash(e); else flash(p.playHurt ? `${p.name} will play through the injury.` : `${p.name} will rest until healthy.`); break; }
+    case 'hurt': { const p = L.players[+id]; const e = refuse(G.setPlayHurt(L, +id, !p.playHurt));if (e) flash(e); else flash(p.playHurt ? `${p.name} will play through the injury.` : `${p.name} will rest until healthy.`); break; }
     case 'importFut': {
       try {
         const y = +(ui.futYear || 1979), res = G.parseBRef($('#futText').value);
@@ -10508,13 +10567,14 @@ function act(a, el) {
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
   const a = el.dataset.act;
-  if (a === 'sound') { SOUND.toggle(el.dataset.id); if (el.dataset.id === 'fx') SOUND.sfx('sign'); el.closest('.card').outerHTML = soundCard(); return; }
+  if (a === 'sound') { toggleSound(el.dataset.id); if (el.dataset.id === 'fx') SOUND.sfx('sign'); return; }
   sndDone = false; const drafting = a === 'draftPick' && L && L.phase === 'draft'; act(a, el);
   if (!sndDone) SOUND.sfx(drafting ? 'pick' : 'tap');
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.id === 'tGrp-give' || t.id === 'tGrp-get') { ui[t.id === 'tGrp-give' ? 'tGrpGive' : 'tGrpGet'] = t.value; render(); }
+  sndDone = false; const picked = (t.tagName === 'SELECT' || t.type === 'checkbox') && !t.closest('[data-act]');
+  if (t.id === 'tGrp-give' ||t.id === 'tGrp-get') { ui[t.id === 'tGrp-give' ? 'tGrpGive' : 'tGrpGet'] = t.value; render(); }
   else if (t.id === 'planDef') { G.setGamePlan(L, 'def', t.value || null); save(); render(); }
   else if (t.id === 'blockPos') { ui.blockPos = t.value; render(); }
   else if (t.id === 'dtTeam') { ui.dtTeam = t.value === 'ALL' ? null : t.value; render(); }
@@ -10543,6 +10603,7 @@ document.addEventListener('change', e => {
       render();
     });
   }
+  if (picked && !sndDone) SOUND.sfx('tap');
 });
 document.addEventListener('input', e => {
   if (e.target.id !== 'helpSearch') return;
