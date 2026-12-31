@@ -112,6 +112,8 @@ button.gl { cursor: pointer; }
 .tab:disabled { opacity: .35; cursor: default; }
 
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+dialog.card { color: var(--ink); width: min(420px, calc(100vw - 32px)); }
+dialog.card::backdrop { background: rgba(0, 0, 0, .6); }
 .card h3 { font-family: var(--cond); font-weight: 700; font-size: 16px; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 8px; }
 .card p { margin: 6px 0; }
 .hero { border-color: var(--field); border-width: 2px; }
@@ -3534,13 +3536,8 @@ function playGame(L, g, opts) {
   while (hp === ap) { ot++; const a = Math.max(2, Math.round(hx * 5 / 48 + R.norm() * 3.3)), b = Math.max(2, Math.round(ax * 5 / 48 + R.norm() * 3.3)) + (ot >= 5 ? 1 : 0); hp += a; ap += b; otp[0].push(a); otp[1].push(b); }
   const AR = opts.arcade || (L._arc && L._arc.t && L._arc.t[g.h] && L._arc.t[g.a] ? L._arc : null);   // the arcade game's two teams (your GM team, or your career player's team)
   if (AR && AR.t[g.h] && AR.t[g.a]) {   // played in the arcade: its score sets the winner and how lopsided it was, stretched to a full NBA game
-    const ah = AR.t[g.h].pts, aa = AR.t[g.a].pts, f = clamp(AR.f, 0, 1), tot = hp + ap, sh = 0.5 + ((ah + 1) / (ah + aa + 2) - 0.5) * 0.45;
-    let h2 = Math.round(f * tot * sh + (1 - f) * hp), a2 = Math.round(f * tot * (1 - sh) + (1 - f) * ap);
-    if (f >= 0.999 && ah !== aa) { if (ah > aa && h2 <= a2) h2 = a2 + 1 + R.int(0, 3); if (aa > ah && a2 <= h2) a2 = h2 + 1 + R.int(0, 3); }
-    if (h2 === a2) { if (Math.random() < 0.5) h2++; else a2++; }
-    hp = h2; ap = a2; ot = f >= 0.999 ? (AR.ot || 0) : 0; otp[0] = []; otp[1] = [];
-    for (let k = 0; k < ot; k++) { otp[0].push(Math.max(4, Math.round(hp * 5 / (48 + 5 * ot)))); otp[1].push(Math.max(4, Math.round(ap * 5 / (48 + 5 * ot)))); }
-    ARCTILT = { t: AR.t, f, opp: { [g.h]: g.a, [g.a]: g.h } }; g.arc = 1;
+    [hp, ap, ot] = arcScore(AR, AR.t[g.h].pts, AR.t[g.a].pts, hp, ap, otp);
+    ARCTILT = { t: AR.t, f: clamp(AR.f, 0, 1), opp: { [g.h]: g.a, [g.a]: g.h } }; g.arc = 1;
   }
   g.hs = hp; g.as = ap; g.done = true; g.ot = ot;
   GAMEBUF = {}; NOHIST = !!opts.noStats; POST = !!opts.post;
@@ -3643,6 +3640,7 @@ function calibrate(L) {
 function simDay(L) {
   setEra(L);
   if (L.phase !== 'regular') return;
+  allStarPlay(L);   // a choice nobody answered is simulated before the season moves on
   chemTrack(L); processWaivers(L); aiBuyouts(L);
   healDay(L);
   if (!pastDeadline(L) && Math.random() < 0.035) aiTrades(L, 1, 6);
@@ -3683,18 +3681,64 @@ function allStarGame(L) {
     sel[c] = pick;
   }
   if (sel.East.length < 5 || sel.West.length < 5) return;
-  const E = era(y), str = c => sel[c].reduce((s, p) => s + p.ovr, 0) / sel[c].length;
+  for (const c of ['East', 'West']) for (const p of sel[c]) giveAward(L, 'allstar', p, c, p.team);
+  L.allstar[y] = { East: sel.East.map(p => p.id), West: sel.West.map(p => p.id), open: 1 };   // open: picked, not yet played
+  allStarSaturday(L);
+  if (!allStarOffer(L)) allStarPlay(L);
+}
+// Who suits up for one side, starters first: the hurt sit out unless that leaves fewer than five.
+function allStarSquad(L, c) {
+  const all = L.allstar[L.year][c].map(id => L.players[id]).filter(Boolean), fit = all.filter(p => !p.inj || (p.playHurt && canPlayHurt(p)));
+  return fit.length >= 5 ? fit : all;
+}
+// The game waiting on a play-or-simulate choice: GM mode when your players are in it, career mode when you are and can play.
+function allStarOffer(L) {
+  const y = L.year, W = L.allstar && L.allstar[y]; if (!W || !W.open || L.phase !== 'regular') return null;
+  let mine;
+  if (L.career) { const p = L.players[L.career.pid]; mine = p && !L.career.done && (!p.inj || (p.playHurt && canPlayHurt(p))) ? [p] : []; }
+  else mine = hasUser(L) && !L.fired ? (L.awards[y].allstar || []).filter(a => a.tid === L.user).map(a => L.players[a.pid]).filter(Boolean) : [];
+  const side = ['East', 'West'].find(c => mine.some(p => W[c].includes(p.id)));
+  return side ? { side, mine } : null;
+}
+// Settle the game, simulated or from an arcade result (res). East is the home side; arcade team ids are 100 East, 101 West.
+// Nothing here reaches season stats, standings, injuries or records.
+function allStarPlay(L, res) {
+  const y = L.year, W = L.allstar && L.allstar[y]; if (!W || !W.open) return;
+  const E = era(y), sq = { East: allStarSquad(L, 'East'), West: allStarSquad(L, 'West') };
+  const str = c => sq[c].reduce((s, p) => s + p.ovr, 0) / sq[c].length;
   let es = Math.round(E.pts * 1.18 + (str('East') - str('West')) * 0.5 + R.norm() * 9), ws = Math.round(E.pts * 1.18 + (str('West') - str('East')) * 0.5 + R.norm() * 9);
   if (es === ws) es += R.pick([-3, 3]);
-  const win = es > ws ? 'East' : 'West';
-  const mvp = sel[win].slice().sort((a, b) => (b.ovr + R.norm() * 5) - (a.ovr + R.norm() * 5))[0];
-  const ln = `${R.int(18, 34)} pts, ${R.int(3, 11)} reb, ${R.int(2, 9)} ast`;
-  for (const c of ['East', 'West']) for (const p of sel[c]) giveAward(L, 'allstar', p, c, p.team);
+  let ot = 0; const otp = [[], []];
+  if (res) {
+    [es, ws, ot] = arcScore(res, res.t[100].pts, res.t[101].pts, es, ws, otp);
+    ARCTILT = { t: res.t, f: clamp(res.f, 0, 1), opp: { 100: 101, 101: 100 } };
+  }
+  const side = (c, tid, pts) => {
+    const n = sq[c].length, mins = sq[c].map((p, i) => ({ p, start: i < 5, min: i < 5 ? 26 : 110 / Math.max(1, n - 5) })), tot = mins.reduce((s, x) => s + x.min, 0);
+    mins.forEach(x => x.min *= 240 / tot);
+    const rat = { mins, off: 64, def: 64, t3: L.t3Norm || 1, reb: 5.6, ast: 3.6, stl: 1.15, blk: 0.95, tov: 2.6 }, coach = { off: 'bal', def: 'man' };   // league-average team: only the players differ
+    return creditStats(L, tid, pts, rat, rat, coach, coach, ot, E.pace);
+  };
+  NOHIST = true;
+  const box = makeBox(L, { h: 'East', a: 'West' }, es, ws, otp, side('East', 100, es), side('West', 101, ws), true);
+  NOHIST = false; ARCTILT = null;
+  const win = es > ws ? 'East' : 'West', star = boxStar(box, win), mvp = L.players[star.id];
+  const ln = `${star.pts} pts, ${star.reb} reb, ${star.ast} ast`;
   giveAward(L, 'asgmvp', mvp, ln, mvp.team);
-  L.allstar[y] = { East: sel.East.map(p => p.id), West: sel.West.map(p => p.id), es, ws, mvp: mvp.id, line: ln };
-  const mine = sel.East.concat(sel.West).filter(p => p.team === L.user);
+  delete W.open;
+  Object.assign(W, { es, ws, mvp: mvp.id, line: ln, box });
+  const mine = W.East.concat(W.West).map(id => L.players[id]).filter(p => p && p.team === L.user);
   addNews(L, `All-Star Game: ${win} ${Math.max(es, ws)}, ${win === 'East' ? 'West' : 'East'} ${Math.min(es, ws)}. MVP: ${mvp.name} (${ln}).${!hasUser(L) ? '' : mine.length ? ' Your All-Stars: ' + mine.map(p => p.name).join(', ') + '.' : ' None of your players made the team.'}`);
-  allStarSaturday(L);
+}
+// An arcade score sets the winner and how lopsided it was, stretched to a full NBA game; an unplayed share stays as simmed (hp, ap). Fills otp.
+function arcScore(AR, ah, aa, hp, ap, otp) {
+  const f = clamp(AR.f, 0, 1), tot = hp + ap, sh = 0.5 + ((ah + 1) / (ah + aa + 2) - 0.5) * 0.45;
+  let h2 = Math.round(f * tot * sh + (1 - f) * hp), a2 = Math.round(f * tot * (1 - sh) + (1 - f) * ap);
+  if (f >= 0.999 && ah !== aa) { if (ah > aa && h2 <= a2) h2 = a2 + 1 + R.int(0, 3); if (aa > ah && a2 <= h2) a2 = h2 + 1 + R.int(0, 3); }
+  if (h2 === a2) { if (Math.random() < 0.5) h2++; else a2++; }
+  const ot = f >= 0.999 ? (AR.ot || 0) : 0; otp[0] = []; otp[1] = [];
+  for (let k = 0; k < ot; k++) { otp[0].push(Math.max(4, Math.round(h2 * 5 / (48 + 5 * ot)))); otp[1].push(Math.max(4, Math.round(a2 * 5 / (48 + 5 * ot)))); }
+  return [h2, a2, ot];
 }
 // Well-known real dunkers, matched with normName (so no suffixes: both Larry Nances count).
 const DUNKERS = new Set(('juliuserving dominiquewilkins larrynance darrellgriffith michaeljordan clydedrexler orlandowoolridge terencestansbury spudwebb geraldwilkins jeromekersey ronharper kennywalker shawnkemp kennysmith deebrown rexchapman staceyaugmon cedricceballos haroldminer isaiahrider kobebryant vincecarter tracymcgrady stevefrancis jerrystackhouse rickydavis barondavis jasonrichardson desmondmason amarestoudemire joshsmith andreiguodala naterobinson dwighthoward geraldgreen rudygay jrsmith shannonbrown demarderozan blakegriffin javalemcgee paulgeorge terrenceross zachlavine aarongordon victoroladipo donovanmitchell dennissmith derrickjones hamidoudiallo milesbridges anferneesimons obitoppin macmcclung jalengreen jamorant anthonyedwards zionwilliamson shaedonsharpe jaimejaquez stephoncastle').split(' '));
@@ -3754,18 +3798,18 @@ function endWeek(L) {
   if ((L.wkUser || []).length) { const save = L.day; L.day = save - 1; addNews(L, `Week ${Math.ceil(save / 7)}: ${L.wkUser.join(', ')}. Record ${t.w}-${t.l}.`); L.day = save; }
   L.wkres = {}; L.wkUser = [];
 }
-function simWeek(L) { const end = Math.min((Math.floor(L.day / 7) + 1) * 7, L.schedule.length); while (L.phase === 'regular' && L.day < end) simDay(L); }
+function simWeek(L) { const end = Math.min((Math.floor(L.day / 7) + 1) * 7, L.schedule.length); while (L.phase === 'regular' && L.day < end) { simDay(L); if (allStarOffer(L)) break; } }
 function userPlaysOn(L, d, tid) { if (tid == null) tid = L.user; return (L.schedule[d] || []).some(g => g.h === tid || g.a === tid); }
 function simNextGame(L) {
   if (L.phase === 'playoffs') return simPlayoffDay(L);
   let guard = 0;
-  while (L.phase === 'regular' && guard++ < 30) { const mine = userPlaysOn(L, L.day); simDay(L); if (mine) break; }
+  while (L.phase === 'regular' && guard++ < 30) { const mine = userPlaysOn(L, L.day); simDay(L); if (mine || allStarOffer(L)) break; }
 }
 // Arcade games that count: first sim ahead to the day of your next game, then play it in the arcade, then that day is simmed with your game's result taken from the arcade.
 // tid: the team you play for (your GM team by default; career mode passes your player's team). each(L) runs after every simmed day (career mode keeps its feed up to date).
 function prepArcade(L, tid, each) {
   if (tid == null) tid = L.user;
-  if (L.phase === 'regular') { let guard = 0; while (L.phase === 'regular' && !userPlaysOn(L, L.day, tid) && guard++ < 30) { simDay(L); if (each) each(L); } if (L.phase !== 'regular') return prepArcade(L, tid, each); const g = (L.schedule[L.day] || []).find(x => !x.done && (x.h === tid || x.a === tid)); return g ? { h: g.h, a: g.a } : null; }
+  if (L.phase === 'regular') { let guard = 0; while (L.phase === 'regular' && !userPlaysOn(L, L.day, tid) && guard++ < 30) { simDay(L); if (each) each(L); if (allStarOffer(L)) return null; } if (L.phase !== 'regular') return prepArcade(L, tid, each); const g = (L.schedule[L.day] || []).find(x => !x.done && (x.h === tid || x.a === tid)); return g ? { h: g.h, a: g.a } : null; }
   if (L.phase === 'playoffs') { const rd = curRound(L), s = rd && rd.series.find(x => x.winner == null && (x.h === tid || x.a === tid)); if (!s) return null;
     const pat = homePattern(s.len, rd.name === 'NBA Finals' && rules(L.year).finals232), high = pat[s.games.length] === 'H'; return { h: high ? s.h : s.a, a: high ? s.a : s.h, playoff: true }; }
   return null;
@@ -4961,7 +5005,7 @@ const API = { resignQuote, signQuote, OPT_MULT, optOn, optText, teamOption, auto
   resignPrice, offerScore, baseAsk, placeBid, withdrawBid, bidOutlook, advanceFA, interestedTeams, extInfo, extend, FA_ROUNDS, canSignOutside,
   leaders, LEAD, potKnown, potKnownBy, potFor, valueFor, shownPot, LOTTERY_TXT, poDepth,
   whatItTakes, raiseMax, meanFactor, INC_NAME, incFor, incHit, likelyBonus, payBonuses, userTerms,
-  HOOKS, hasUser, cuttable, aiStyles, logInjury, endContractAt, contractYears, isMine, mor, addMor, raceFor, teamModes, prodScore, careerScore, retireJerseys, franchiseScore, HOFG, isGuard, mkPlayer, PROF, finishProfile, slotGrade, COLLEGES, BIG_SCHOOLS, cleanName, rookieDeal, progress, classBoard, injuries, allStarDay, allStarSaturday, finishSeason };
+  HOOKS, hasUser, cuttable, aiStyles, logInjury, endContractAt, contractYears, isMine, mor, addMor, raceFor, teamModes, prodScore, careerScore, retireJerseys, franchiseScore, HOFG, isGuard, mkPlayer, PROF, finishProfile, slotGrade, COLLEGES, BIG_SCHOOLS, cleanName, rookieDeal, progress, classBoard, injuries, allStarDay, allStarGame, allStarOffer, allStarPlay, allStarSquad, allStarSaturday, finishSeason };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.HW = API;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -5397,7 +5441,7 @@ function startSeason(L, imp) {
   c.focusSeason = c.focus; c.lastRole = null; watch(L); setGoals(L);
   return null;
 }
-function simDays(L, n) { for (let i = 0; i < n && L.phase === 'regular'; i++) { H.simDay(L); watch(L); if (L.career.done) break; } }
+function simDays(L, n) { for (let i = 0; i < n && L.phase === 'regular'; i++) { H.simDay(L); watch(L); if (L.career.done || H.allStarOffer(L)) break; } }
 function nextGame(L) {
   const c = L.career;
   if (L.phase === 'regular') {
@@ -5405,7 +5449,7 @@ function nextGame(L) {
     while (L.phase === 'regular' && guard++ < 40) {
       const t = team(L), plays = t != null && (L.schedule[L.day] || []).some(g => g.h === t || g.a === t);
       H.simDay(L); watch(L);
-      if (plays || c.done) break;
+      if (plays || c.done || H.allStarOffer(L)) break;
     }
   } else if (L.phase === 'playoffs') {
     // your team still alive: play to its next game (through byes and other series); out: finish the playoffs
@@ -5430,8 +5474,8 @@ function alive(L) {
   if (playing) return true;
   return !P.rounds.some(r => r.series.some(s => s.loser === t));
 }
-function simWeek(L) { if (L.phase === 'regular') { const end = Math.min((Math.floor(L.day / 7) + 1) * 7, L.schedule.length); while (L.phase === 'regular' && L.day < end) { H.simDay(L); watch(L); } } }
-function simRegular(L) { while (L.phase === 'regular') { H.simDay(L); watch(L); } }
+function simWeek(L) { if (L.phase === 'regular') { const end = Math.min((Math.floor(L.day / 7) + 1) * 7, L.schedule.length); while (L.phase === 'regular' && L.day < end) { H.simDay(L); watch(L); if (H.allStarOffer(L)) break; } } }
+function simRegular(L) { while (L.phase === 'regular') { H.simDay(L); watch(L); if (H.allStarOffer(L)) break; } }
 function simPlayoffs(L) { while (L.phase === 'playoffs') H.simPlayoffDay(L); watch(L); }
 // After the playoffs: the draft (yours, the first summer), then free agency.
 function startDraft(L, imp) {
@@ -6095,7 +6139,7 @@ function rankAmong(L, key) {
 function earnings(L) { const e = L.career.earn || {}; return Object.values(e).reduce((a, b) => a + b, 0); }
 const API = { earnings, nextDraftYear, careerContinue, gmJobs, careerToGM, careerSummary, alive, powerOk, askToTrade, takePower, passPower, powerStatus, judgePower, alertMe, dismiss, acceptBuyout, declineBuyout, trainingSoFar, goalState, nextMilestones, takeDeal, passDeals, realCountry, countryList, contractOpen, chooseOffer, testMarket, autoSign, raiseOk, askRaise, holdOut, endHoldout, coachName, relWord, askOk, ask, TRADE_PREF, requestTrade, withdrawTrade, tryTrade,
   legacy, aroundMe, LEGACY_NAME, legends, olympicSummers, olympicsOpen, olympics, country, NONE, SK, SK_NAME, SK_W, SK_BASE, HT, WT, htText, TIERS, questions, answerOpts, buildCreated, draftYears, realClass, careerNew, me, team, feed,
-  onGame, startSeason, simDays, nextGame, arcPrep, arcFinish, simWeek, simRegular, simPlayoffs, startDraft, runDraft, mockSlot, nextSeason, retire, setFocus, setExtra, setSummer,
+  watch, onGame, startSeason, simDays,nextGame, arcPrep, arcFinish, simWeek, simRegular, simPlayoffs, startDraft, runDraft, mockSlot, nextSeason, retire, setFocus, setExtra, setSummer,
   FOCUS, FOCUS_TXT, SUMMER, role, seasonLine, totals, rankAmong, skills, watch, ensureTeam, ordinal, recalc, ovrFrom, devOf };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.HC = API;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -6403,7 +6447,7 @@ const ARC = (() => {
   function mkPl(p, i, side, year) { return { p, i, side, r: rate(p, year), x: 47, y: 25, z: 0, vz: 0, vx: 0, vy: 0, en: 1, hand: 1, streak: 0, hot: false, st: { pts: 0, fga: 0, fgm: 0, tpa: 0, tpm: 0, fta: 0, ftm: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, pf: 0, sec: 0 } }; }
   const HOT_WIN = 1.25;   // hot hand: how much wider the green release window is for a player on fire
   // Team colors for the pixel court and uniforms (primary, secondary), by franchise key.
-  const TC = { atl: ['#e03a3e', '#c1d32f'], bos: ['#007a33', '#ba9653'], bkn: ['#1a1a1a', '#c4ced4'], nyk: ['#006bb6', '#f58426'], phi: ['#006bb6', '#ed174c'],
+  const TC = { east: ['#1d428a', '#f4f1ea'], west: ['#c8102e', '#f4f1ea'], atl: ['#e03a3e', '#c1d32f'],bos: ['#007a33', '#ba9653'], bkn: ['#1a1a1a', '#c4ced4'], nyk: ['#006bb6', '#f58426'], phi: ['#006bb6', '#ed174c'],
     tor: ['#ce1141', '#1a1a1a'], chi: ['#ce1141', '#1a1a1a'], cle: ['#860038', '#fdbb30'], det: ['#c8102e', '#1d42ba'], ind: ['#002d62', '#fdbb30'],
     mil: ['#00471b', '#eee1c6'], mia: ['#98002e', '#f9a01b'], orl: ['#0077c0', '#c4ced4'], was: ['#002b5c', '#e31837'], cha: ['#1d1160', '#00a3b4'],
     dal: ['#00538c', '#b8c4ca'], hou: ['#ce1141', '#c4ced4'], mem: ['#5d76a9', '#12173f'], nop: ['#00788c', '#1d1160'], sas: ['#3a3f45', '#c4ced4'],
@@ -7643,7 +7687,7 @@ const ARC = (() => {
           <div class="st sm"><div><b>${s.fgm}/${s.fga}</b>FG ${pct(s.fgm, s.fga)}</div><div><b>${s.tpm}/${s.tpa}</b>3PT</div><div><b>${s.ftm}/${s.fta}</b>FT</div></div></div>
           <div class="pcht"><div class="tt" style="background:${T.pri}">SHOT CHART</div>${shotChart(game.shots.filter(x => x.pl === pog))}</div></div>
         <div class="boxes" hidden>${boxTable(B[0])}${boxTable(B[1])}</div>
-        <p class="note">${game.real ? 'This game counts: tap Continue to put it in your season.' : "Exhibition game: it doesn't count in the standings."}</p>
+        <p class="note">${game.T[0].tid === 100 ? 'Tap Continue to record the All-Star Game.' : game.real ? 'This game counts: tap Continue to put it in your season.' :"Exhibition game: it doesn't count in the standings."}</p>
         <div class="arc-row"><button data-y="box">Box score</button>${game.real ? '' : '<button data-x="again">Play again</button>'}<button data-x="quit" class="go">Continue</button></div>`;
       const c = portrait(pog); c.className = 'ptc'; d.querySelector('.pf').appendChild(c);
       d.querySelector('[data-y="box"]').addEventListener('click', () => { const bx = d.querySelector('.boxes'); bx.hidden = !bx.hidden; if (!bx.hidden) bx.scrollIntoView({ block: 'nearest' }); });
@@ -8239,7 +8283,7 @@ const HELP = [
 { id: 'calendar', t: 'How a season runs', tabs: [], b: `
 <ol>
 <li><b>Training camp.</b> Set your roster and staff. Cut down to the roster limit before opening night (Auto-cut does it for you). The owner announces his goal when the season starts.</li>
-<li><b>Regular season.</b> Sim one game, a week, or to the playoffs. Each week: morale changes, injuries heal, AI teams make trades and send you offers, and a few draft prospects get scouted. The All-Star Game is at midseason.</li>
+<li><b>Regular season.</b> Sim one game, a week, or to the playoffs. Each week: morale changes, injuries heal, AI teams make trades and send you offers, and a few draft prospects get scouted. The All-Star Game is at midseason: if any of your players made it, a pop-up asks whether to play it in the arcade (you run their side) or simulate it. Its box score is on the League tab (History, All-Star Games), and it never counts toward season stats or the standings.</li>
 <li><b>Trade deadline.</b> After it, no trades until the season ends. The Moves tab shows how many days are left.</li>
 <li><b>Playoffs.</b> Sim a round at a time or all of it. Awards are announced when the regular season ends; Finals MVP after the Finals.</li>
 <li><b>Owner review.</b> Did you meet his goal? Your job security moves up or down.</li>
@@ -8462,6 +8506,7 @@ const HELP = [
 <li><b>Jump ball</b>: you only jump if you're the center; otherwise your center jumps for you.</li>
 <li><b>Subs</b>: you always start. Your coach makes every change: he rests you when you tire and sends you back in at a dead ball once you have your legs. While you sit, the game runs at triple speed so you're back quickly. You can't make subs or turn off auto subs.</li>
 <li><b>It counts</b>: the score decides the game, and your box score line leans on what you did, the same way as a GM's real arcade games. Quit partway and the rest is simmed. Starting every arcade game can mean more minutes than your normal role. Not offered while you're injured.</li>
+<li><b>All-Star Game</b>: if you're picked and fit to play, a pop-up asks whether to play it (you control only your player) or simulate it. Its box score is on the League tab (History, All-Star Games), and it never counts toward your stats, career highs or game log.</li>
 </ul>`},
 { id: 'eras', t: 'Rules by era', tabs: [], b: `
 <ul>
@@ -8487,7 +8532,7 @@ const HELP = [
 <p><b>Stats tab</b>:</p>
 <ul>
 <li><b>Teams</b>: team stats per game (tap a column to sort). <b>My players</b>: your players this season. <b>Careers</b>: career numbers in this league. Tap a name for year-by-year stats.</li>
-<li><b>Awards</b>: MVP and the rest, All-NBA and All-Defensive teams, the All-Star Game (career mode adds the dunk and three-point contests). Awards start in their real years (Defensive Player and Sixth Man 1982-83, Most Improved 1985-86, All-NBA Third Team 1988-89).</li>
+<li><b>Awards</b>: MVP and the rest, All-NBA and All-Defensive teams, the All-Star Game, which you can play or simulate when you have someone in it (career mode adds the dunk and three-point contests). Awards start in their real years (Defensive Player and Sixth Man 1982-83, Most Improved 1985-86, All-NBA Third Team 1988-89).</li>
 <li><b>Records</b>: the record book for the league or any franchise: single-season, career and playoff leaders, best and worst seasons.</li>
 </ul>
 <p>Only seasons played in this league count; real stats before your start season aren't included. Hall of Fame: players become eligible four full seasons after retiring. A franchise retires a jersey after at least four strong seasons there, or for a Hall of Famer.</p>` },
@@ -8544,7 +8589,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-12-30c';
+const APP_VERSION = '2026-12-30d';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
@@ -8696,7 +8741,7 @@ ARC.start = o => {
 
 function render() {
   soundCheck();
-  if ((L && L.career) || (!L && ui.mode === 'career')) return careerRender();
+  if ((L && L.career) || (!L && ui.mode === 'career')) { careerRender(); return allStarPop(); }
   const t = L ? me() : null;
   $('#top').innerHTML = `<div class="top-inner">
     <div class="crest">${t ? esc(t.abbr) : 'GM'}</div>
@@ -8708,6 +8753,7 @@ function render() {
   $('#main').innerHTML = (ui.msg ? `<div class="toast">${esc(ui.msg)}</div>` : '') + view();
   ui.msg = null;
   if (ui.helpScroll) { const el = document.getElementById('h-' + ui.helpScroll); ui.helpScroll = null; if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 0); }
+  allStarPop();
 }
 
 /* ---------- Front Office ---------- */
@@ -8947,6 +8993,7 @@ function gameLine(g, key, tag) {
 }
 function findGame(key) {
   const [src, a, b, c, d] = String(key).split(':');
+  if (src === 'as') { const W = L.allstar && L.allstar[a]; return W && W.box && { h: 'East', a: 'West', hs: W.es, as: W.ws, box: W.box, y: +a, wk: `${SL(+a)} All-Star Game` }; }
   if (src === 'd') return L.schedule[+a] && L.schedule[+a][+b];
   if (src === 'p') { const r = L.playoffs && L.playoffs.rounds[+a], s = r && r.series[+b]; return s && Object.assign({ wk: r.playIn ? 'Play-in' : `${r.name} Game ${+c + 1}` }, s.games[+c]); }
   if (src === 'a') return L.myGames && L.myGames[a] && L.myGames[a][+b];
@@ -8954,10 +9001,11 @@ function findGame(key) {
 }
 function boxCard(key) {
   const g = findGame(key); if (!g || !g.box) return '';
-  const B = g.box, H = L.teams[g.h], A = L.teams[g.a], nq = Math.max(B.q[0].length, B.q[1].length);
+  const side0 = k => L.teams[k] || { abbr: k.toUpperCase(), city: `${k} All-Stars` };
+  const B = g.box, H = side0(g.h), A = side0(g.a), nq = Math.max(B.q[0].length, B.q[1].length);
   const qh = Array.from({ length: nq }, (_, i) => `<th>${i < 4 ? i + 1 : (i === 4 ? 'OT' : 'OT' + (i - 3))}</th>`).join('');
   const row = (t, q, pts) => `<tr><td class="l">${esc(t.abbr)}</td>${Array.from({ length: nq }, (_, i) => `<td>${q[i] || 0}</td>`).join('')}<td><b>${pts}</b></td></tr>`;
-  const T = B.st, three = G.rules(L.year).three;
+  const T = B.st, three = G.rules(g.y || L.year).three;
   const srow = (lab, f) => `<tr><td class="l">${lab}</td><td>${f(T[1])}</td><td>${f(T[0])}</td></tr>`;
   const side = (tid, t) => {
     const ls = B.lines.filter(l => l.tm === tid).sort((a, b) => b.st - a.st || b.min - a.min);
@@ -9100,11 +9148,44 @@ function waivedMsg(p, stretched) {
 // lockId (career mode): your player always starts the arcade game, in place of the starter at his position (or the weakest starter).
 function arcTeam(tid, lockId) { const t = L.teams[tid], st = G.ratings(L, tid).mins.filter(x => x.start).map(x => x.p); let five = st.length >= 5 ? st : G.roster(L, tid).filter(p => !p.inj).sort((a, b) => b.ovr - a.ovr).slice(0, 5);
   if (lockId != null && !five.some(p => p.id === lockId)) { const mine = G.roster(L, tid).find(p => p.id === lockId); if (mine) { five = five.slice(); const out = five.find(p => p.pos === mine.pos) || five.slice().sort((a, b) => a.ovr - b.ovr)[0]; five[five.indexOf(out)] = mine; } } const mins = {}; G.ratings(L, tid).mins.forEach(x => mins[x.p.id] = x.min || 0); const bench = G.roster(L, tid).filter(p => !p.inj && !five.includes(p)).sort((a, b) => (mins[b.id] || 0) - (mins[a.id] || 0) || b.ovr - a.ovr).slice(0, 8); return { tid, key: t.key, city: t.city, nick: t.name, abbr: t.abbr, name: tname(t), players: five.concat(bench), rec: (t.w || 0) + '-' + (t.l || 0) }; }
+// One All-Star side as an arcade team; lockId starts, as in arcTeam.
+function arcStars(c, lockId) {
+  const list = G.allStarSquad(L, c), i = list.findIndex(p => p.id === lockId);
+  if (i >= 5) { let j = list.findIndex(p => p.pos === list[i].pos); if (j > 4) j = 4; [list[i], list[j]] = [list[j], list[i]]; }
+  return { tid: c === 'East' ? 100 : 101, key: c.toLowerCase(), city: c, nick: 'All-Stars', abbr: c.toUpperCase(), name: `${c} All-Stars`, players: list, rec: '' };
+}
+// The pop-up for an All-Star Game waiting on a choice. Called after every redraw.
+function allStarPop() {
+  const old = $('#asg'); if (old) old.remove();
+  const o = L && !ui.busy && !sndArcade && G.allStarOffer(L); if (!o) return;
+  const n = o.mine.length, names = o.mine.map(p => esc(p.name)).join(', ');
+  const d = document.createElement('dialog'); d.id = 'asg'; d.className = 'card'; d.setAttribute('aria-labelledby', 'asg-h');
+  d.innerHTML = `<div class="eyebrow">${SL(L.year)} All-Star break</div><h2 id="asg-h">All-Star Game</h2>
+    <p>${L.career ? `You made the ${o.side} All-Stars.` : `You have ${n} player${n > 1 ? 's' : ''} in the All-Star Game: ${names}.`} Do you want to play the game or simulate it?</p>
+    <p class="small">${L.career ? 'If you play, you control only your player.' : `If you play, you run the ${o.side}.`} It doesn't count toward season stats or the standings.</p>
+    <div class="row"><button class="btn primary" data-act="asPlay">Play the game</button><button class="btn" data-act="asSim">Simulate it</button></div>`;
+  d.oncancel = e => e.preventDefault(); d.onclose = () => { if (d.isConnected) d.showModal(); };
+  document.body.appendChild(d); d.showModal();
+}
+// Settle the All-Star Game (res: the arcade result, none = simulate), show its box score, then start any arcade game that was waiting on it.
+function allStarDone(res) {
+  G.allStarPlay(L, res); if (L.career) HC.watch(L);
+  ui.tab = 'home'; ui.box = 'as:' + L.year; save(); render(); window.scrollTo(0, 0);
+  const next = ui.asNext; ui.asNext = null;
+  if (next === 'arcReal') arcReal(); else if (next === 'c-arc') cArcade();
+}
+function allStarArcade() {
+  const o = G.allStarOffer(L); if (!o) return;
+  const lock = L.career ? L.career.pid : null;
+  $('#asg').remove(); track('arcade-allstar', false);
+  ARC.start({ home: arcStars('East', lock), away: arcStars('West', lock), year: L.year, qsec: ui.arcQ || 120, userSide: o.side === 'East' ? 0 : 1, real: true, lock, onExit: game => allStarDone(game.result()) });
+}
 function arcOK() { return typeof ARC !== 'undefined' && G.roster(L, L.user).length >= 5; }
 // Play your next real game in the arcade. The result goes into the season: the arcade score decides the winner and how close it was,
 // then the sim engine fills in a full-length box score that leans on what each player did in the arcade. Quitting early sims the rest.
 function arcReal() {
   const g = G.prepArcade(L); save();
+  if (G.allStarOffer(L)) { ui.asNext = 'arcReal'; render(); return; }
   if (!g) { flash('No game to play right now.'); render(); return; }
   const you = g.h === L.user ? 0 : 1;
   track('arcade-real', false);
@@ -9118,6 +9199,7 @@ function cArcOK(p) { const tid = HC.team(L); return typeof ARC !== 'undefined' &
 function cArcade() {
   const g = HC.arcPrep(L); save();
   const p = cMe();
+  if (G.allStarOffer(L)) { ui.asNext = 'c-arc'; render(); return; }
   if (!g) { flash('No game to play right now.'); render(); return; }
   if (!p || (p.inj && !(p.playHurt && G.canPlayHurt(p)))) { flash(`You're hurt, so you can't play this one. Play next game to sim it.`); render(); return; }
   track('arcade-career', false);
@@ -9542,7 +9624,7 @@ function vLeagueInner() {
   if (ui.lg === 'drafts') h += vDrafts();
   if (ui.lg === 'hist') {
     const AS = L.allstar || {}, asy = Object.keys(AS).map(Number).sort((a, b) => b - a);
-    if (asy.length) h += `<section class="card"><h3>All-Star Games</h3><table class="tbl"><tbody>${asy.map(y => { const g = AS[y], mv = G.getP(L, g.mvp); return `<tr><td>${SL(y)}</td><td class="l">${g.es > g.ws ? 'East' : 'West'} ${Math.max(g.es, g.ws)}-${Math.min(g.es, g.ws)}</td><td class="l small">MVP ${mv ? esc(mv.name) : ''}</td></tr>`; }).join('')}</tbody></table></section>`;
+    if (asy.length) h += `<section class="card"><h3>All-Star Games</h3><table class="tbl"><tbody>${asy.map(y => { const g = AS[y], mv = G.getP(L, g.mvp); return `<tr><td style="white-space:nowrap">${SL(y)}</td><td class="l">${g.es > g.ws ? 'East' : 'West'} ${Math.max(g.es, g.ws)}-${Math.min(g.es, g.ws)}</td><td class="l small">MVP ${mv ? esc(mv.name) : ''}</td><td>${g.box ? `<button class="lnk" data-act="box" data-id="as:${y}">Box ›</button>` : ''}</td></tr>`; }).join('')}</tbody></table></section>`;
     h += asy.map((y, i) => saturdayCard(y, !i)).join('');
     h += `<section class="card"><h3>Champions</h3>${L.champs.length ? `<table class="tbl"><tbody>${L.champs.map(c => `<tr class="${c.champ === L.user ? 'me' : ''}"><td>${SL(c.y)}</td><td class="l">${esc(tname(L.teams[c.champ]))}</td><td class="l small">over ${esc(L.teams[c.loser].abbr)}</td><td>${c.score}</td></tr>`).join('')}</tbody></table>` : '<p>No champions crowned yet.</p>'}</section>`;
     const hs = me().hist.slice().reverse();
@@ -10432,6 +10514,8 @@ function act(a, el) {
   const id = el.dataset.id, before = L ? L.phase : null, beforeY = L ? L.year : null;
   if (a.startsWith('c-')) { if (careerAct(a, el) !== 'async') { ui.confirm = null; save(); render(); } return; }
   if (a === 'mode') { switchMode(id); return; }
+  if (a === 'asPlay') { allStarArcade(); return; }
+  if (a === 'asSim') { allStarDone(); return; }
   switch (a) {
     case 'tab': ui.tab = id; ui.open = null; ui.box = null; window.scrollTo(0, 0); track('tab-' + id, true); break;
     case 'confirm':
@@ -10483,7 +10567,7 @@ function act(a, el) {
     case 'arcReal': arcReal(); return;
     case 'look': { const p = L.players[id] || Object.values(L.players).find(x => x.id === id); if (p) { const k = el.dataset.k; if (k === 'reset') delete p.look; else { const [f, v] = k.split(':'); p.look = Object.assign({}, p.look, { [f]: +v }); } } break; }
     case 'simWeek': G.simWeek(L); break;
-    case 'simSeason': while (L.phase === 'regular') G.simDay(L); break;
+    case 'simSeason': while (L.phase === 'regular') { G.simDay(L); if (G.allStarOffer(L)) break; } break;
     case 'simRound': G.simPlayoffRound(L); break;
     case 'simPlayoffs': { let g = 0; while (L.phase === 'playoffs' && g++ < 200) G.simPlayoffDay(L); break; }
     case 'startDraft': if (L.fired) break; G.startDraft(L, IX()); ui.draftGrp = 'ALL'; ui.draftShow = 60; break;
