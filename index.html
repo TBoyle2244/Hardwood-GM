@@ -431,6 +431,11 @@ details.more summary { cursor: pointer; font-family: var(--cond); font-weight: 6
 /* arcade: Hoop Land style message strip under the scoreboard */
 .arc-msg { left: 50% !important; right: auto !important; transform: translateX(-50%); background: rgba(12,12,24,.88); border: 2px solid #36a3ff; color: #fff; font: 900 13px/1 "Courier New", monospace !important; letter-spacing: 1px; text-transform: uppercase; text-shadow: none !important; padding: 6px 14px; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
 .arc-msg:empty { display: none; }
+/* why your shot went in or missed: low and centred, above the player card (and above the buttons when upright) */
+.arc-note { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 100px); width: max-content; max-width: min(92vw, 440px); background: rgba(12,12,24,.88); border: 2px solid #ffd34d; color: #fff; font: 700 13px/1.35 system-ui, -apple-system, sans-serif; text-align: center; padding: 5px 10px; pointer-events: none; }
+.arc-note:empty { display: none; }
+@media (orientation: portrait) and (max-width: 700px) { .arc-note { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 192px); } }
+@media (max-height: 500px) { .arc-note { bottom: max(10px, env(safe-area-inset-bottom)); max-width: 40vw; font-size: 12px; } }
 /* free-throw card */
 .arc-card.ftc { padding: 0; overflow: hidden; min-width: 230px; }
 .arc-card.ftc .fh { font: 900 11px/1 "Courier New", monospace; letter-spacing: 1px; color: #fff; padding: 5px 8px; text-shadow: 0 1px 0 #000; }
@@ -6497,7 +6502,7 @@ const ARC = (() => {
     step(dt, inp) {
       for (const p0 of this.all()) if (p0.shooting && !p0.shooting.ft && this.ball.holder !== p0) delete p0.shooting;   // whatever the state, nobody keeps a shot without the ball
       if (this.over) return;
-      inp = inp || {}; this.t += dt; if (this.msgT > 0) this.msgT -= dt;
+      inp = inp || {}; this.t += dt; if (this.msgT > 0) this.msgT -= dt; if (this.noteT > 0) this.noteT -= dt;
       for (const pl of this.all()) if (pl.anim) { pl.anim.t += dt; if (pl.anim.t >= pl.anim.T) pl.anim = null; }
       if (this.rimHit) { this.rimHit.t -= dt; if (this.rimHit.t <= 0) this.rimHit = null; }
       if (this.netSwish) { this.netSwish.t -= dt; if (this.netSwish.t <= 0) this.netSwish = null; }
@@ -6720,8 +6725,15 @@ const ARC = (() => {
       const h = this.hoopOf(pl.side), d = dist(pl, h);
       if (pl.r.dunk && d < (this.laneClear(pl) ? 8 : 4)) { pl.shooting.t = pl.shooting.apex; this.releaseShot(pl); }
     }
+    // Why your shot went in or missed: the helps if it dropped, the hurts if it didn't, two at most.
+    tell(why, made) {
+      if (!why || this.user == null) return;
+      const [good, bad] = why, list = made ? (good.length ? good : bad.length ? ['Dropped anyway', ...bad] : ['It dropped']) : (bad.length ? bad : ['Just didn’t drop', ...good]);
+      this.note = `${made ? 'In' : 'Miss'}: ${list.slice(0, 2).join(' · ')}`; this.noteT = 3;
+    }
     releaseShot(pl) {
       const s = pl.shooting; if (!s) return; if (this.ball.holder !== pl) { delete pl.shooting; return; }   // lost the ball on the way up: arms come down
+      this.noteT = 0;
       const h = this.hoopOf(pl.side), d = dist(pl, h), three = this.isThree(pl), dfn = this.nearestDef(pl), open = dfn ? dist(dfn, pl) : 20;
       const timing = clamp(1 - Math.abs(s.t - s.apex) / (s.apex * (s.user ? this.timingWin() : 1.1) * (pl.hot ? HOT_WIN : 1)), 0, 1);       // 1 = released right at the top (Rookie forgives more, so does a hot hand)
       // dunkers throw it down from up to 8 feet when nobody is directly between them and the rim (4 feet when somebody is)
@@ -6730,7 +6742,7 @@ const ARC = (() => {
       const close = d < 5 || d < dunkR || (s.oop && d < 9), dunk = d < dunkR || (s.oop && d < 9);
       let p = dunk ? 0.86 : close ? 0.58 + (pl.r.fg2 - 0.45) : three ? pl.r.fg3 : d < 16 ? pl.r.fg2 : pl.r.fg2 - 0.06;
       if (d > 27) p *= clamp(1 - (d - 27) / 20, 0.05, 1);
-      p *= clamp(0.62 + open / (9 * (dfn ? dfn.r.def : 1)), 0.5, 1.1);                   // contested shots go in less, more so against good defenders
+      const guard = clamp(0.62 + open / (9 * (dfn ? dfn.r.def : 1)), 0.5, 1.1); p *= guard;   // contested shots go in less, more so against good defenders
       p *= dunk ? 1 : 0.62 + 0.5 * timing;                                              // your timing: about half the story
       p *= 0.82 + 0.18 * (pl.en == null ? 1 : pl.en);                                      // tired legs, short shots
       let blocked = false;
@@ -6742,8 +6754,22 @@ const ARC = (() => {
       pl.st.fga++; if (three) pl.st.tpa++;
       this.shots.push({ side: pl.side, pl, x: pl.x, y: pl.y, make, three, dunk });
       this.ball.holder = null;
+      let why = null;
+      if (s.user) {   // only a shot you timed gets a note
+        const good = [], bad = [];
+        if (dunk) good.push('Dunks rarely miss');
+        else if (timing >= 0.8) good.push('Good timing');
+        else bad.push(`${timing < 0.5 ? 'Way' : 'Let go'} ${s.t < s.apex ? 'early' : 'late'}`);
+        if (fouled) bad.push('Fouled');
+        if (d > 27) bad.push('Very deep');
+        if (guard <= 0.85) bad.push('Defender close'); else if (guard >= 1.05) good.push('Wide open');
+        const rate = three ? pl.r.fg3 : pl.r.fg2;
+        if (!dunk && rate < (three ? 0.3 : 0.42)) bad.push('Weak shooter there'); else if (!dunk && rate >= (three ? 0.38 : 0.52)) good.push('Good shooter there');
+        if (pl.en < 0.5) bad.push('Tired legs');
+        why = blocked ? [[], ['Blocked, defender jumped with you']] : [good, bad];
+      }
       const DK = dunk ? DUNKS[Math.floor(Math.random() * DUNKS.length)] : null;
-      this.ball.flight = { kind: 'shot', by: pl, from: { x: pl.x, y: pl.y, z: pl.z + pl.r.height }, t: 0, T: dunk ? DK.hold + 0.12 : clamp(0.7 + d / 40, 0.7, 1.5), make, three, blocked, dunk, style: DK, hold: DK ? DK.hold : 0, foul: fouled };   // your defender stays yours when they shoot (Switch to change)
+      this.ball.flight = { kind: 'shot', by: pl, from: { x: pl.x, y: pl.y, z: pl.z + pl.r.height }, t: 0, T: dunk ? DK.hold + 0.12 : clamp(0.7 + d / 40, 0.7, 1.5), make, three, blocked, dunk, style: DK, hold: DK ? DK.hold : 0, foul: fouled, why };   // your defender stays yours when they shoot (Switch to change)
       this.state = 'shot'; delete pl.shooting; if (!close) pl.relT = this.t; this.frontcourt = false; this.backT = 0;   // a shot ends team control
       if (close && !blocked) {   // drive to the rim: dunkers glide in and hang on the rim; layups float in with one hand
         const toward = Math.max(0, d - (dunk ? 0.3 : 1.6)), ux = (h.x - pl.x) / (d || 1), uy = (h.y - pl.y) / (d || 1);
@@ -6779,7 +6805,7 @@ const ARC = (() => {
         const f = F.fly; f.t += dt; const k = clamp(f.t / f.T, 0, 1);
         b.x = f.x0 + (h.x - f.x0) * k; b.y = HY; b.z = f.z0 + (RIM_Z + 0.4 - f.z0) * k + Math.sin(k * Math.PI) * 6;
         if (k < 1) return;
-        F.fly = null; pl.st.fta++; const last = F.i >= F.n - 1;
+        F.fly = null; pl.st.fta++; const last = F.i >= F.n - 1; this.tell(f.why, f.make);
         if (f.make) { pl.st.ftm++; pl.st.pts++; this.T[pl.side].score++; this.qpts(pl.side, 1); this.pop = { pts: 1, side: pl.side, hx: h.x, t: this.t }; this.netSwish = { side: h.x > 47 ? 1 : 0, t: 0.9, T: 0.9 }; }
         else this.rimHit = { side: h.x > 47 ? 1 : 0, t: 0.25 };
         F.made = (F.made || 0) + (f.make ? 1 : 0);
@@ -6797,7 +6823,7 @@ const ARC = (() => {
       if (this.all().some(p => p.goTo) && (F.walk += dt) < 3.5) { this.moveAll(dt, {}); return; }   // everyone jogs to the lane first
       this.all().forEach(p => { if (p.goTo) { p.x = p.goTo.x; p.y = p.goTo.y; p.goTo = null; } });
       const userShoots = this.user != null && this.user === pl.side;
-      let make;
+      let make, why = null;
       if (userShoots) {   // same meter as a jump shot: hold SHOOT, it fills; let go at the top
         F.mt += dt;
         if (!pl.shooting) { if (F.mt === dt) this.say(`Free throw ${F.i + 1} of ${F.n}: hold SHOOT, let go at the top`, 2.5); if ((inp.shootDown || inp.pump) || F.mt > 8) pl.shooting = { t: 0, apex: 0.55, user: true, ft: true }; else return; }
@@ -6805,9 +6831,14 @@ const ARC = (() => {
         if (!(inp.shootUp || inp.pump || S.t > S.apex * 2.1 || F.mt > 10)) return;
         const timing = clamp(1 - Math.abs(S.t - S.apex) / (S.apex * 1.1), 0, 1); delete pl.shooting;
         make = Math.random() < clamp(pl.r.ft * (0.45 + 0.6 * timing) + (timing > 0.85 ? 0.12 : 0), 0.03, 0.97);
+        if (!this.lock || pl.p.id === this.lock) {   // in a career, only your own player gets a note
+          const good = timing > 0.85 ? ['Good timing'] : [], bad = timing > 0.85 ? [] : [`${timing < 0.5 ? 'Way' : 'Let go'} ${S.t < S.apex ? 'early' : 'late'}`];
+          if (pl.r.ft >= 0.8) good.push('Good foul shooter'); else if (pl.r.ft < 0.65) bad.push('Weak foul shooter');
+          why = [good, bad];
+        }
       } else make = Math.random() < pl.r.ft;
-      b.holder = null; pl.anim = { k: 'pump', t: 0, T: 0.45 };
-      F.fly = { t: 0, T: 0.85, make, x0: pl.x, z0: pl.r.height + 1 };
+      b.holder = null; pl.anim = { k: 'pump', t: 0, T: 0.45 }; this.noteT = 0;
+      F.fly = { t: 0, T: 0.85, make, why, x0: pl.x, z0: pl.r.height + 1 };
     }
     // where the meter marker is (0..1, sweeping back and forth) and how wide the green zone is (good shooters get more)
     ftMeter() { const F = this.fts, ph = (F.mt * 1.15) % 2; return { pos: ph < 1 ? ph : 2 - ph, zone: clamp(0.05 + (F.pl.r.ft - 0.45) * 0.3, 0.05, 0.2) }; }
@@ -6891,8 +6922,9 @@ const ARC = (() => {
         const k = clamp((f.t - f.hold) / (f.T - f.hold), 0, 1);
         b.x = f.from.x + (h.x - f.from.x) * k; b.y = f.from.y + (h.y - f.from.y) * k;
         b.z = f.from.z + (RIM_Z + 0.4 - f.from.z) * k + Math.sin(k * Math.PI) * (f.dunk ? 0.5 : 7);
-        if (f.blocked && k > 0.25) { this.shotStreak(f.by, false); b.flight = null; this.looseV(b.x, b.y, b.z, -this.dir(f.by.side) * rnd(8, 15), rnd(-7, 7), rnd(-1, 5), 1 - f.by.side); return; }
+        if (f.blocked && k > 0.25) { this.shotStreak(f.by, false); this.tell(f.why, false);b.flight = null; this.looseV(b.x, b.y, b.z, -this.dir(f.by.side) * rnd(8, 15), rnd(-7, 7), rnd(-1, 5), 1 - f.by.side); return; }
         if (k >= 1) {
+          this.tell(f.why, f.make);
           if (f.make) {
             const pts = f.three ? 3 : 2; f.by.st.fgm++; f.by.st.pts += pts; if (f.three) f.by.st.tpm++; this.T[f.by.side].score += pts; this.qpts(f.by.side, pts); this.shotStreak(f.by, true);
             const a = this.ball.lastPasser; if (a && a.side === f.by.side && a !== f.by && Math.random() < 0.7) a.st.ast++;
@@ -7142,11 +7174,11 @@ const ARC = (() => {
     size(); window.addEventListener('resize', size);
     game.spriteFt = 29 / (SC * 0.8);   // how tall a player sprite is in feet of height on this court (for dunks)
     ui.className = 'arc-ui';
-    ui.innerHTML = `<div class="arc-score"></div><div class="arc-msg"></div>
+    ui.innerHTML = `<div class="arc-score"></div><div class="arc-msg"></div><div class="arc-note" role="status"></div>
       <div class="arc-stick"><div class="arc-knob"></div></div>
       <div class="arc-pad"></div><div class="arc-card"></div><div class="arc-tip"></div>
       <button class="arc-pause" aria-label="Pause">II</button><button class="arc-quit" style="display:none">Quit</button>`;
-    const scoreEl = ui.querySelector('.arc-score'), msgEl = ui.querySelector('.arc-msg'), stick = ui.querySelector('.arc-stick'), knob = ui.querySelector('.arc-knob'), pad = ui.querySelector('.arc-pad'), card = ui.querySelector('.arc-card'), tipEl = ui.querySelector('.arc-tip');
+    const scoreEl = ui.querySelector('.arc-score'), msgEl = ui.querySelector('.arc-msg'), noteEl = ui.querySelector('.arc-note'), stick = ui.querySelector('.arc-stick'), knob = ui.querySelector('.arc-knob'), pad = ui.querySelector('.arc-pad'), card = ui.querySelector('.arc-card'), tipEl = ui.querySelector('.arc-tip');
     let paused = false, showTips = (() => { try { return +(localStorage.getItem('arcGamesPlayed') || 0) < 1; } catch (e) { return true; } })(), mode = '', cardKey = '';
     try { localStorage.setItem('arcGamesPlayed', String(+(localStorage.getItem('arcGamesPlayed') || 0) + 1)); } catch (e) {}
     /* ---------- sound: everything is synthesized with Web Audio (no audio files) ---------- */
@@ -7482,7 +7514,7 @@ const ARC = (() => {
       if (!paused) sounds(dt); draw(); hud(); setButtons(); updCard();
       raf = requestAnimationFrame(frame);
     }
-    const hudCache = { s: '', m: '' };
+    const hudCache = { s: '', m: '', n: '' };
     function dodge(el, left, gap) {
       const was = el._push || 0; let push = 0;
       if (boardBox) { const ky = h / PH, kx = w / PW, top = el.offsetTop - was;
@@ -7494,6 +7526,7 @@ const ARC = (() => {
       const sHTML = `<span class="t" style="--c:${T[0].trim}">${T[0].abbr}</span><b>${T[0].score}</b><span class="mid">${q} ${mm}:${ss}<small>${Math.max(0, Math.ceil(game.shot))}</small></span><b>${T[1].score}</b><span class="t" style="--c:${T[1].color}">${T[1].abbr}</span>`;
       if (sHTML !== hudCache.s) { hudCache.s = sHTML; scoreEl.innerHTML = sHTML; }
       const mTxt = game.msgT > 0 ? game.msg : ''; if (mTxt !== hudCache.m) { hudCache.m = mTxt; msgEl.textContent = mTxt; }
+      const nTxt = game.noteT > 0 && game.user != null ? game.note : ''; if (nTxt !== hudCache.n) { hudCache.n = nTxt; noteEl.textContent = nTxt; }
       // the message box drops below the Jumbotron only while the two would overlap
       if (mTxt) dodge(msgEl, msgEl.offsetLeft - msgEl.offsetWidth / 2, 4);
       const subs = ui.querySelector('.arc-subs'); if (subs) dodge(subs, subs.offsetLeft, 36);   // 36: leaves the message its row
@@ -8207,6 +8240,7 @@ const HELP = [
 <li><b>Jump ball</b>: the game and each overtime start with a tip-off. You control your center: tap <b>Jump</b> just before the ball peaks. Timing matters most; height and leaping help. The team that loses the opening tip gets the ball to start the 2nd and 3rd quarters, the winner the 4th.</li>
 <li><b>Inbounds</b>: every possession starts with a pass in from under the basket. Tap <b>Pass</b> to inbound right away.</li>
 <li><b>Shot meter</b>: the bar next to your shooter fills as he rises and turns green at the top of the jump. Close to the rim, players drive in for a layup, and dunkers slam it and hang on the rim.</li>
+<li><b>Shot notes</b>: after each shot or free throw you take, a short note at the bottom says whether it went in and what mattered most: your release (early or late), the defense, distance, your shooter, tired legs or a foul. A good shot can still miss.</li>
 <li><b>Hot hand</b>: a player who makes three shots in a row catches fire, and his green release window gets a bit wider until he misses or the quarter ends. Free throws don't count either way. Teammates look for him and his defender stays closer.</li>
 <li><b>Dunks</b>: a player who can dunk throws it down from up to 8 feet when nobody is directly between him and the rim (4 feet when someone is). There are ten dunks, picked at random: two-hand slam, tomahawk, windmill, reverse, 360, cradle, double-pump, cock-back, hanging dunk and one-hand flush. The computer's dunkers attack an open lane too.</li>
 <li><b>Rebounds</b>: a miss really bounces, off the rim (it shakes) or off the glass, farther on long shots. It bounces on the floor and rolls; the first player to get a hand on it (close enough, and the ball low enough to reach) gets the rebound. Good rebounders and players crashing the glass get there first more often. Off the court, it goes to the team that didn't touch it last.</li>
@@ -8447,7 +8481,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-12-30a';
+const APP_VERSION = '2026-12-30b';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
