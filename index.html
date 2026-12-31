@@ -114,6 +114,22 @@ button.gl { cursor: pointer; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
 dialog.card { color: var(--ink); width: min(420px, calc(100vw - 32px)); }
 dialog.card::backdrop { background: rgba(0, 0, 0, .6); }
+#cst { max-height: calc(100dvh - 24px); overflow-y: auto; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.cst-meter { position: relative; height: 30px; margin: 12px 0 8px; background: #14161f; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.cst-meter i { position: absolute; top: 0; bottom: 0; background: #2f9e56; }
+.cst-meter b { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: #fff; }
+.cst-btn { width: 100%; min-height: 56px; margin-bottom: 6px; touch-action: none; }
+.cst-racks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; text-align: center; }
+.cst-racks > div { display: grid; justify-items: center; gap: 3px; padding: 5px 0; border: 1px solid var(--line); border-radius: 8px; }
+.cst-racks > div.on { border-color: #ffd34d; }
+.cst-racks span { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #e8721c; font: 700 13px/20px system-ui, sans-serif; }
+.cst-racks span.money { border-color: #ffd34d; box-shadow: 0 0 0 1px #ffd34d; }
+.cst-racks span.in { background: #2f9e56; color: #fff; }
+.cst-racks span.out { opacity: .45; }
+.cst-racks span.next { background: #e8721c; }
+.cst-stage { display: block; width: 100%; image-rendering: pixelated; border-radius: 8px; }
+.cst-judges { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 10px; }
+.cst-judges b { padding: 8px 0; text-align: center; font-size: 22px; background: #f4f1ea; color: #1b1209; border-radius: 6px; }
 .card h3 { font-family: var(--cond); font-weight: 700; font-size: 16px; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 8px; }
 .card p { margin: 6px 0; }
 .hero { border-color: var(--field); border-width: 2px; }
@@ -3640,7 +3656,7 @@ function calibrate(L) {
 function simDay(L) {
   setEra(L);
   if (L.phase !== 'regular') return;
-  allStarPlay(L);   // a choice nobody answered is simulated before the season moves on
+  contestSim(L); allStarPlay(L);   // a choice nobody answered is simulated before the season moves on
   chemTrack(L); processWaivers(L); aiBuyouts(L);
   healDay(L);
   if (!pastDeadline(L) && Math.random() < 0.035) aiTrades(L, 1, 6);
@@ -3683,16 +3699,22 @@ function allStarGame(L) {
   if (sel.East.length < 5 || sel.West.length < 5) return;
   for (const c of ['East', 'West']) for (const p of sel[c]) giveAward(L, 'allstar', p, c, p.team);
   L.allstar[y] = { East: sel.East.map(p => p.id), West: sel.West.map(p => p.id), open: 1 };   // open: picked, not yet played
-  allStarSaturday(L);
-  if (!allStarOffer(L)) allStarPlay(L);
+  allStarSaturday(L, true);
+  if (!gameOffer(L)) allStarPlay(L);
 }
 // Who suits up for one side, starters first: the hurt sit out unless that leaves fewer than five.
 function allStarSquad(L, c) {
   const all = L.allstar[L.year][c].map(id => L.players[id]).filter(Boolean), fit = all.filter(p => !p.inj || (p.playHurt && canPlayHurt(p)));
   return fit.length >= 5 ? fit : all;
 }
-// The game waiting on a play-or-simulate choice: GM mode when your players are in it, career mode when you are and can play.
+// What is waiting on a play-or-simulate choice: your career player's contests first ({ contest }), then the game.
 function allStarOffer(L) {
+  const W = L.allstar && L.allstar[L.year];
+  const contest = W && W.wait && L.phase === 'regular' && L.career && !L.career.done && ['dunk', 'three'].find(k => W.wait[k]);
+  return contest ? { contest } : gameOffer(L);
+}
+// The game: GM mode when your players are in it, career mode when you are and can play.
+function gameOffer(L) {
   const y = L.year, W = L.allstar && L.allstar[y]; if (!W || !W.open || L.phase !== 'regular') return null;
   let mine;
   if (L.career) { const p = L.players[L.career.pid]; mine = p && !L.career.done && (!p.inj || (p.playHurt && canPlayHurt(p))) ? [p] : []; }
@@ -3743,22 +3765,16 @@ function arcScore(AR, ah, aa, hp, ap, otp) {
 // Well-known real dunkers, matched with normName (so no suffixes: both Larry Nances count).
 const DUNKERS = new Set(('juliuserving dominiquewilkins larrynance darrellgriffith michaeljordan clydedrexler orlandowoolridge terencestansbury spudwebb geraldwilkins jeromekersey ronharper kennywalker shawnkemp kennysmith deebrown rexchapman staceyaugmon cedricceballos haroldminer isaiahrider kobebryant vincecarter tracymcgrady stevefrancis jerrystackhouse rickydavis barondavis jasonrichardson desmondmason amarestoudemire joshsmith andreiguodala naterobinson dwighthoward geraldgreen rudygay jrsmith shannonbrown demarderozan blakegriffin javalemcgee paulgeorge terrenceross zachlavine aarongordon victoroladipo donovanmitchell dennissmith derrickjones hamidoudiallo milesbridges anferneesimons obitoppin macmcclung jalengreen jamorant anthonyedwards zionwilliamson shaedonsharpe jaimejaquez stephoncastle').split(' '));
 // Career mode only. Real first seasons: dunk contest 1983-84 (none in 1997-98), three-point contest 1985-86. The 1998-99 lockout never gets here.
-function allStarSaturday(L) {
+// hold: leave a contest your career player is in unsettled, in W.wait, until he plays or simulates it.
+function allStarSaturday(L, hold) {
   if (!L.career) return;
   const y = L.year, W = L.allstar[y], early = y < 2002;
   const pool = Object.values(L.players).map(p => ({ p, h: p.hist[y], t: L.teams[p.team] })).filter(x => x.t && x.h && x.h.g && !x.p.inj && x.h.g >= (x.t.w + x.t.l) * 0.5);
   const invite = (list, rank, n) => list.map(x => Object.assign({ bid: rank(x) }, x)).sort((a, b) => b.bid - a.bid).slice(0, n);
-  const run = (key, field, cuts, score) => {
+  const run = (key, field, cuts, rate, leap) => {
     if (field.length < 4) return;
-    let left = field;
-    W[key] = cuts.concat(0).map(n => {
-      const r = left.map(x => ({ x, s: score(x), tie: Math.random() })).sort((a, b) => b.s - a.s || b.tie - a.tie);
-      left = r.slice(0, n).map(e => e.x);
-      return r.map(e => ({ id: e.x.p.id, n: e.x.p.name, tm: e.x.p.team, s: e.s }));
-    });
-    const win = W[key][cuts.length][0];
-    giveAward(L, key, L.players[win.id], `${win.s} points in the final`, win.tm);
-    addNews(L, `${AWARD_NAMES[key].replace(' champion', '')}: ${win.n} (${L.teams[win.tm].abbr}) wins with ${win.s} points in the final.`);
+    (W.wait = W.wait || {})[key] = { cuts, rounds: [], mine: [], field: field.map(x => ({ id: x.p.id, n: x.p.name, tm: x.p.team, r: rate(x), ...(leap && { leap: leap(x.p) }) })) };
+    if (!(hold && !L.career.done && field.some(x => x.p.id === L.career.pid))) contestSim(L, key);
   };
   if (y >= 1983 && y !== 1997) {
     // Dunk rating: a career player's own athleticism; others are read from their ratings, with a floor for famous real dunkers.
@@ -3772,8 +3788,7 @@ function allStarSaturday(L) {
     const able = pool.filter(x => known(x.p) ? x.p.age <= 34 : x.p.age <= 30 && x.h.pts >= x.h.g * 6);
     const field = invite(able, x => merit(x) + R.norm() * 4, 8);   // bent on purpose: real fields shrank to four, which left deserving players out
     const avg = field.reduce((s, x) => s + merit(x), 0) / field.length;
-    const dunk = x => Math.round(clamp(43 + clamp((merit(x) - avg) * 0.15, -2, 2) + R.norm() * 4, 30, 50));
-    run('dunk', field, [4, 2], x => dunk(x) + dunk(x));
+    run('dunk', field, [4, 2], x => 43 + clamp((merit(x) - avg) * 0.15, -2, 2), leap);
   }
   if (y >= 1985) {
     const acc = h => ((h.tpm || 0) + 40 * era(y).tp3) / ((h.tpa || 0) + 40);   // a few lucky makes don't make a shooter: small samples sit near the league average
@@ -3784,12 +3799,42 @@ function allStarSaturday(L) {
     // full marks at 30% of an average team's makes, and never for under 1.5 a game
     const volume = h => Math.min(1, h.tpm / h.g / Math.max(1.5, era(y).tpm * 0.3));
     const field = invite(able, x => stroke(x.p) * 60 + acc(x.h) * 100 + volume(x.h) * 20 + R.norm() * 3, 8);
-    run('three', field, early ? [4, 2] : [3], x => {
-      const q = clamp(0.52 + (acc(x.h) - 0.36) * 0.6 + (stroke(x.p) - 0.36) * 0.8 + R.norm() * 0.06, 0.3, 0.75);
-      let s = 0; for (let i = 1; i <= 25; i++) if (Math.random() < q) s += i % 5 ? 1 : 2;   // 5 racks, money ball last
-      return s;
-    });
+    run('three', field, early ? [4, 2] : [3], x => 0.52 + (acc(x.h) - 0.36) * 0.6 + (stroke(x.p) - 0.36) * 0.8);
   }
+}
+// One simulated round score from a contestant's rating r.
+function contestScore(key, r) {
+  if (key === 'dunk') { const d = () => Math.round(clamp(r + R.norm() * 4, 30, 50)); return d() + d(); }
+  const q = clamp(r + R.norm() * 0.06, 0.3, 0.75);
+  let s = 0; for (let i = 1; i <= 25; i++) if (Math.random() < q) s += i % 5 ? 1 : 2;   // 5 racks, money ball last
+  return s;
+}
+// Settle one round of a waiting contest; mine is your career player's score (none: simulated). Once you are out, or after the final, it is all recorded.
+function contestRound(L, key, mine) {
+  const W = L.allstar[L.year], C = W.wait && W.wait[key]; if (!C) return;
+  const me = L.career.pid;
+  const r = C.field.map(x => ({ x, s: mine != null && x.id === me ? mine : contestScore(key, x.r), tie: Math.random() })).sort((a, b) => b.s - a.s || b.tie - a.tie);
+  C.field = r.slice(0, C.cuts[C.rounds.length] || 0).map(e => e.x);
+  C.rounds.push(r.map(e => ({ id: e.x.id, n: e.x.n, tm: e.x.tm, s: e.s }))); C.mine = [];
+  if (C.rounds.length <= C.cuts.length) { if (!C.field.some(x => x.id === me)) contestRound(L, key); return; }
+  W[key] = C.rounds; delete W.wait[key]; if (!Object.keys(W.wait).length) delete W.wait;
+  const win = W[key][C.cuts.length][0];
+  giveAward(L, key, L.players[win.id], `${win.s} points in the final`, win.tm);
+  addNews(L, `${AWARD_NAMES[key].replace(' champion', '')}: ${win.n} (${L.teams[win.tm].abbr}) wins with ${win.s} points in the final.`);
+}
+// Simulate what is left of a waiting contest (no key: both).
+function contestSim(L, key) {
+  const W = L.allstar && L.allstar[L.year];
+  for (const k of key ? [key] : ['dunk', 'three']) while (W && W.wait && W.wait[k]) contestRound(L, k);
+}
+// Your timing: err is how far from the middle of the meter you stopped (0 to 0.5). Better ratings widen the green zone.
+const shotWindow = q => 0.03 + (clamp(q, 0.3, 0.75) - 0.3) * 0.2;
+function shotChance(q, err) { q = clamp(q, 0.3, 0.75); const g = shotWindow(q); return err <= g ? Math.min(0.92, q + 0.25) : err <= 2.5 * g ? q - 0.08 : 0.08; }
+// diff: 1 to 3, a harder dunk scores more and has a narrower window.
+const dunkWindow = (leap, diff) => clamp(0.035 + (leap - 55) / 600 - (diff - 1) * 0.012, 0.025, 0.12);
+function dunkScore(leap, diff, err) {
+  const g = dunkWindow(leap, diff), hit = err <= g ? 1 : Math.max(0, 1 - (err - g) / (3 * g));
+  return Math.round(clamp(31 + hit * (11 + 2.5 * diff) + clamp((leap - 75) / 10, -2, 1.5) + R.norm() * 0.8, 30, 50));
 }
 function endWeek(L) {
   weeklyMorale(L, L.wkres || {}); holdoutWeek(L); tradeRequestWeek(L); scoutWeek(L);
@@ -5005,7 +5050,7 @@ const API = { resignQuote, signQuote, OPT_MULT, optOn, optText, teamOption, auto
   resignPrice, offerScore, baseAsk, placeBid, withdrawBid, bidOutlook, advanceFA, interestedTeams, extInfo, extend, FA_ROUNDS, canSignOutside,
   leaders, LEAD, potKnown, potKnownBy, potFor, valueFor, shownPot, LOTTERY_TXT, poDepth,
   whatItTakes, raiseMax, meanFactor, INC_NAME, incFor, incHit, likelyBonus, payBonuses, userTerms,
-  HOOKS, hasUser, cuttable, aiStyles, logInjury, endContractAt, contractYears, isMine, mor, addMor, raceFor, teamModes, prodScore, careerScore, retireJerseys, franchiseScore, HOFG, isGuard, mkPlayer, PROF, finishProfile, slotGrade, COLLEGES, BIG_SCHOOLS, cleanName, rookieDeal, progress, classBoard, injuries, allStarDay, allStarGame, allStarOffer, allStarPlay, allStarSquad, allStarSaturday, finishSeason };
+  HOOKS, hasUser, cuttable, aiStyles, logInjury, endContractAt, contractYears, isMine, mor, addMor, raceFor, teamModes, prodScore, careerScore, retireJerseys, franchiseScore, HOFG, isGuard, mkPlayer, PROF, finishProfile, slotGrade, COLLEGES, BIG_SCHOOLS, cleanName, rookieDeal, progress, classBoard, injuries, allStarDay, allStarGame, allStarOffer, allStarPlay, allStarSquad, allStarSaturday, contestRound, contestSim, shotWindow, shotChance, dunkWindow, dunkScore, finishSeason };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.HW = API;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -5412,7 +5457,7 @@ function watch(L) {
   if (c.pw && c.pw.judge) judgePower(L);
   // All-Star Saturday without a win (a win reaches the feed as an award)
   const sat = (L.allstar || {})[L.year];
-  if (sat && c.satY !== L.year) {
+  if (sat && !sat.wait && c.satY !== L.year) {
     c.satY = L.year;
     for (const k of ['dunk', 'three']) {
       const rounds = sat[k] || [], went = rounds.filter(r => r.some(e => e.id === c.pid)).length;
@@ -8260,7 +8305,7 @@ const ARC = (() => {
     if (typeof window !== 'undefined') window.__arcGame = game;   // for automated tests
     return v;
   }
-  return { Game, start, rate };
+  return { Game, start, rate, DUNKS };
 })();
 if (typeof module !== 'undefined') module.exports = ARC;
 
@@ -8507,6 +8552,7 @@ const HELP = [
 <li><b>Subs</b>: you always start. Your coach makes every change: he rests you when you tire and sends you back in at a dead ball once you have your legs. While you sit, the game runs at triple speed so you're back quickly. You can't make subs or turn off auto subs.</li>
 <li><b>It counts</b>: the score decides the game, and your box score line leans on what you did, the same way as a GM's real arcade games. Quit partway and the rest is simmed. Starting every arcade game can mean more minutes than your normal role. Not offered while you're injured.</li>
 <li><b>All-Star Game</b>: if you're picked and fit to play, a pop-up asks whether to play it (you control only your player) or simulate it. Its box score is on the League tab (History, All-Star Games), and it never counts toward your stats, career highs or game log.</li>
+<li><b>Dunk and three-point contests</b>: if you're invited, play it or simulate it. Three-point: stop the moving line in the green (tap the button, or Space or Enter) for each of 25 shots; the last ball of each rack is worth 2. Dunk: pick a dunk (keys 1-3), then stop the line the same way; harder dunks score more but are tougher to time. Better ratings widen the green.</li>
 </ul>`},
 { id: 'eras', t: 'Rules by era', tabs: [], b: `
 <ul>
@@ -8589,7 +8635,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-12-30d';
+const APP_VERSION = '2026-12-30e';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
@@ -9157,15 +9203,132 @@ function arcStars(c, lockId) {
 // The pop-up for an All-Star Game waiting on a choice. Called after every redraw.
 function allStarPop() {
   const old = $('#asg'); if (old) old.remove();
-  const o = L && !ui.busy && !sndArcade && G.allStarOffer(L); if (!o) return;
+  const o = L && !ui.busy && !sndArcade && !$('#cst') && G.allStarOffer(L); if (!o) return;
+  if (o.contest) return contestAsk(o.contest);
   const n = o.mine.length, names = o.mine.map(p => esc(p.name)).join(', ');
   const d = document.createElement('dialog'); d.id = 'asg'; d.className = 'card'; d.setAttribute('aria-labelledby', 'asg-h');
   d.innerHTML = `<div class="eyebrow">${SL(L.year)} All-Star break</div><h2 id="asg-h">All-Star Game</h2>
     <p>${L.career ? `You made the ${o.side} All-Stars.` : `You have ${n} player${n > 1 ? 's' : ''} in the All-Star Game: ${names}.`} Do you want to play the game or simulate it?</p>
     <p class="small">${L.career ? 'If you play, you control only your player.' : `If you play, you run the ${o.side}.`} It doesn't count toward season stats or the standings.</p>
     <div class="row"><button class="btn primary" data-act="asPlay">Play the game</button><button class="btn" data-act="asSim">Simulate it</button></div>`;
+  modal(d);
+}
+function modal(d) {
   d.oncancel = e => e.preventDefault(); d.onclose = () => { if (d.isConnected) d.showModal(); };
   document.body.appendChild(d); d.showModal();
+}
+
+/* ---------- All-Star Saturday, played by hand (career mode) ---------- */
+const CONTEST = { dunk: 'Slam Dunk Contest', three: 'Three-Point Contest' };
+const MY_DUNKS = [['tomahawk', 'Tomahawk', 'Safe'], ['windmill', 'Windmill', 'Hard'], ['360', '360', 'Hardest']];   // name in ARC.DUNKS, label, difficulty
+const roundName = (i, cuts) => i === cuts ? 'Final' : i ? 'Semifinal' : 'First round';
+function contestAsk(k) {
+  const C = L.allstar[L.year].wait[k], mid = C.mine.length, on = mid || C.rounds.length;
+  const d = document.createElement('dialog'); d.id = 'asg'; d.className = 'card'; d.setAttribute('aria-labelledby', 'asg-h');
+  d.innerHTML = `<div class="eyebrow">${SL(L.year)} All-Star Saturday</div><h2 id="asg-h">${CONTEST[k]}</h2>
+    <p>${on ? "You're still in it. Pick up where you left off." : `You're invited. Do you want to play it or simulate it?`}</p>
+    <div class="row"><button class="btn primary" data-act="asPlay">${on ? 'Continue' : 'Play it'}</button>${mid ? '' : `<button class="btn" data-act="asSim">Simulate ${on ? 'the rest' : 'it'}</button>`}</div>`;   // no simulating out of a round already started
+  modal(d);
+}
+function satTable(rounds, i, cuts) {
+  return `<div class="eyebrow">${roundName(i, cuts)}</div><table class="tbl"><tbody>${rounds[i].map((e, j) => `<tr class="${e.id === L.career.pid ? 'me' : ''}"><td style="width:34px">${j + 1}</td><td class="l">${esc(e.n)} <span class="small">${esc((L.teams[e.tm] || {}).abbr || '')}</span>${i === cuts && !j ? ' <span class="tag">Winner</span>' : ''}</td><td><b>${e.s}</b></td></tr>`).join('')}</tbody></table>`;
+}
+// One dialog runs a contest from its first shot to the standings. Everything it needs is in the save, written after every shot or dunk.
+function contestOpen(k, sim) {
+  const d = document.createElement('dialog'); d.id = 'cst'; d.className = 'card'; d.setAttribute('aria-label', CONTEST[k]);
+  const W = L.allstar[L.year], cuts = W.wait[k].cuts.length;
+  let dunk = null, press = null, raf = 0, note = '';
+  const old = $('#asg'); if (old) old.remove();
+  modal(d);
+  // the space bar, Enter and a finger all act on the way down, so the timing is the moment you press
+  d.onkeydown = e => { if (press && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat) press(); } else if (dunk == null && !press && '123'.includes(e.key)) { const b = d.querySelectorAll('[data-dk]')[+e.key - 1]; if (b) b.click(); } };
+  const store = () => { clearTimeout(saveT); DB.set(saveKey(), L); };
+  const meter = (label, win, done) => {
+    const m = d.querySelector('.cst-go'), pos = () => Math.abs((performance.now() / 750) % 2 - 1);
+    m.innerHTML = `<div class="cst-meter" aria-hidden="true"><i style="left:${50 - win * 100}%;width:${win * 200}%"></i><b></b></div>
+      <button class="btn primary cst-btn">${label}</button><div class="small">Tap the button, or press Space or Enter, when the white line is in the green.</div>`;
+    const mark = m.querySelector('b'), b = m.querySelector('button');
+    const tick = () => { mark.style.left = pos() * 100 + '%'; raf = requestAnimationFrame(tick); };
+    press = () => { press = null; cancelAnimationFrame(raf); const x = pos(); mark.style.left = x * 100 + '%'; b.disabled = true; done(Math.abs(x - 0.5)); };
+    b.onpointerdown = () => press && press(); b.onclick = e => { if (!e.detail && press) press(); };
+    tick(); b.focus();
+  };
+  const standings = () => { const C = W.wait && W.wait[k]; results(C ? C.rounds : W[k], !C); };
+  const show = () => {
+    const C = W.wait && W.wait[k];
+    if (!C) return standings();
+    const i = C.rounds.length, me = C.field.find(x => x.id === L.career.pid), n = C.mine.length;
+    const head = `<div class="eyebrow">${SL(L.year)} ${CONTEST[k]}</div><h2>${roundName(i, cuts)}</h2>`;
+    if (k === 'three') {
+      const racks = [0, 1, 2, 3, 4].map(r => `<div class="${r === Math.floor(n / 5) ? 'on' : ''}">${[0, 1, 2, 3, 4].map(j => { const at = r * 5 + j, v = C.mine[at]; return `<span class="${j === 4 ? 'money ' : ''}${v ? 'in' : v === 0 ? 'out' : at === n ? 'next' : ''}">${v === 0 ? '×' : v || ''}</span>`; }).join('')}<small>${r + 1}</small></div>`).join('');
+      d.innerHTML = `${head}<p>Score <b>${C.mine.reduce((s, v) => s + v, 0)}</b> · ball ${n + 1} of 25${n % 5 === 4 ? ' · <b>money ball, worth 2</b>' : ''}</p><div class="cst-racks">${racks}</div><p class="small" role="status">${note || 'Five racks of five. The gold ball of each is worth 2.'}</p><div class="cst-go"></div>`;
+      meter('Shoot', G.shotWindow(me.r), err => {
+        const v = Math.random() < G.shotChance(me.r, err) ? (n % 5 === 4 ? 2 : 1) : 0;
+        C.mine.push(v); note = v ? (v > 1 ? 'Money ball drops!' : 'Good!') : 'No good.'; fxPlay(v ? 'sign' : 'no');
+        if (C.mine.length === 25) G.contestRound(L, k, C.mine.reduce((s, x) => s + x, 0));
+        store(); setTimeout(C.mine.length ? show : standings, 350);
+      });
+      return;
+    }
+    d.innerHTML = `${head}<p>Dunk ${n + 1} of 2${n ? ` · first dunk <b>${C.mine[0]}</b>` : ''}</p><canvas class="cst-stage" width="120" height="80" aria-hidden="true"></canvas><div class="cst-go"></div>`;
+    const cv = d.querySelector('canvas'); drawDunk(cv, null, 0);
+    if (dunk == null) {
+      d.querySelector('.cst-go').innerHTML = `<div class="row">${MY_DUNKS.map(([, name, how], j) => `<button class="btn" data-dk="${j}">${j + 1}. ${name} <span class="small">${how}</span></button>`).join('')}</div><div class="small">Pick a dunk (tap, or press 1, 2 or 3). A harder dunk scores more but has a smaller green zone.</div>`;
+      d.querySelectorAll('[data-dk]').forEach(b => b.onclick = () => { dunk = +b.dataset.dk; show(); });
+      d.querySelector('[data-dk]').focus();
+      return;
+    }
+    const [style, name] = MY_DUNKS[dunk], diff = dunk + 1;
+    meter(`Throw down the ${name.toLowerCase()}`, G.dunkWindow(me.leap, diff), err => {
+      const s = G.dunkScore(me.leap, diff, err), judges = [0, 1, 2, 3, 4].map(j => Math.floor(s / 5) + (j < s % 5 ? 1 : 0));
+      C.mine.push(s); dunk = null;
+      if (C.mine.length === 2) G.contestRound(L, k, C.mine[0] + C.mine[1]);
+      store();
+      const t0 = performance.now(), style2 = ARC.DUNKS.find(x => x.name === style);
+      const fly = () => {
+        const t = Math.min(1, (performance.now() - t0) / 1100); drawDunk(cv, style2, t);
+        if (t < 1) { raf = requestAnimationFrame(fly); return; }
+        fxPlay(s >= 45 ? 'sign' : 'no');
+        d.querySelector('.cst-go').innerHTML = `<div class="cst-judges">${judges.map(v => `<b>${v}</b>`).join('')}</div><p role="status">The judges give it <b>${s}</b>.</p><button class="btn primary cst-btn">Continue</button>`;
+        const b = d.querySelector('.cst-go button'); b.focus();
+        b.onclick = () => C.mine.length ? show() : standings();
+      };
+      fly();
+    });
+  };
+  // the standings after your round; when it's over, every round left and the winner
+  const results = (rounds, over) => {
+    press = null; note = ''; cancelAnimationFrame(raf);
+    const mine = rounds.filter(r => r.some(e => e.id === L.career.pid)).length, win = over && rounds[cuts][0];
+    const line = !over ? 'You advance!' : win.id === L.career.pid ? `You won the ${CONTEST[k]}!` : mine > cuts ? `${esc(win.n)} beats you in the final.` : `You're out. ${esc(win.n)} wins it.`;
+    if (over && win.id === L.career.pid) fxPlay('title');
+    d.innerHTML = `<div class="eyebrow">${SL(L.year)} ${CONTEST[k]}</div><h2 role="status">${line}</h2>${rounds.map((r, i) => satTable(rounds, i, cuts)).reverse().join('')}<div class="row"><button class="btn primary cst-btn">${over ? 'Done' : 'Next round'}</button></div>`;
+    const b = d.querySelector('button'); b.focus({ preventScroll: true }); d.scrollTop = 0;
+    b.onclick = () => { if (!over) return show(); d.remove(); contestDone(); };
+  };
+  if (sim) { G.contestSim(L, k); store(); }
+  show();
+}
+// The figure flying in for a dunk, t from 0 to 1, using the arcade's ball path for that style.
+function drawDunk(cv, style, t) {
+  const g = cv.getContext('2d'), R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
+  R(0, 0, 120, 80, '#1c1f2e'); R(0, 68, 120, 12, '#a8713a'); R(0, 68, 120, 1, '#f4f1ea');
+  R(108, 10, 3, 58, '#5a5f6b'); R(104, 8, 3, 20, '#f4f1ea'); R(92, 24, 12, 2, '#f0641e');
+  for (let i = 0; i < 4; i++) R(93 + i * 3, 26, 1, 8 - (i % 3 ? 0 : 2), '#f4f4f4');
+  const up = style ? Math.min(1, t / 0.8) : 0, x = 14 + up * 70, feet = 68 - Math.sin(up * Math.PI / 2) * 30 + (t > 0.8 ? (t - 0.8) * 60 : 0);
+  const face = style && ((style.spin && t < 0.8 && Math.floor(t * 14) % 2) || (style.flip && style.flip(t))) ? -1 : 1;
+  R(x - 3, feet - 8, 2, 8, '#c68a5c'); R(x + 2, feet - (up && t < 0.9 ? 11 : 8), 2, 8, '#c68a5c'); R(x - 4, feet - 13, 9, 6, '#e8721c'); R(x - 4, feet - 22, 9, 9, '#f4f1ea'); R(x - 3, feet - 29, 7, 7, '#c68a5c'); R(x - 3, feet - 30, 7, 2, '#1b1209');
+  const at = style && t < 0.8 ? style.ball(t / 0.8) : style ? null : [0.35, 0.4];
+  const bx = at ? x + face * at[0] * 24 : 96, by = at ? feet - at[1] * 26 : 28 + (t - 0.8) * 190;
+  if (at) { const sx = x + face * 3, sy = feet - 20; for (let i = 0; i <= 8; i++) R(sx + (bx - sx) * i / 8, sy + (by - sy) * i / 8, 2, 2, '#c68a5c'); }
+  R(bx - 2, by - 3, 4, 6, '#e8721c'); R(bx - 3, by - 2, 6, 4, '#e8721c'); R(bx - 2, by - 2, 2, 2, '#ffb066');
+}
+// A contest is settled: tell the feed, redraw (which asks about whatever waits next), then any arcade game that was waiting.
+function contestDone() {
+  HC.watch(L); save(); render();
+  if (G.allStarOffer(L)) return;
+  const next = ui.asNext; ui.asNext = null;
+  if (next === 'c-arc') cArcade();
 }
 // Settle the All-Star Game (res: the arcade result, none = simulate), show its box score, then start any arcade game that was waiting on it.
 function allStarDone(res) {
@@ -9176,6 +9339,7 @@ function allStarDone(res) {
 }
 function allStarArcade() {
   const o = G.allStarOffer(L); if (!o) return;
+  if (o.contest) return contestOpen(o.contest);
   const lock = L.career ? L.career.pid : null;
   $('#asg').remove(); track('arcade-allstar', false);
   ARC.start({ home: arcStars('East', lock), away: arcStars('West', lock), year: L.year, qsec: ui.arcQ || 120, userSide: o.side === 'East' ? 0 : 1, real: true, lock, onExit: game => allStarDone(game.result()) });
@@ -10515,7 +10679,7 @@ function act(a, el) {
   if (a.startsWith('c-')) { if (careerAct(a, el) !== 'async') { ui.confirm = null; save(); render(); } return; }
   if (a === 'mode') { switchMode(id); return; }
   if (a === 'asPlay') { allStarArcade(); return; }
-  if (a === 'asSim') { allStarDone(); return; }
+  if (a === 'asSim') { const o = G.allStarOffer(L); if (o && o.contest) contestOpen(o.contest, true); else allStarDone(); return; }
   switch (a) {
     case 'tab': ui.tab = id; ui.open = null; ui.box = null; window.scrollTo(0, 0); track('tab-' + id, true); break;
     case 'confirm':
