@@ -7483,17 +7483,21 @@ const ARC = (() => {
       raf = requestAnimationFrame(frame);
     }
     const hudCache = { s: '', m: '' };
-    let msgPush = 0;
+    function dodge(el, left, gap) {
+      const was = el._push || 0; let push = 0;
+      if (boardBox) { const ky = h / PH, kx = w / PW, top = el.offsetTop - was;
+        if (top < boardBox.b * ky + gap && top + el.offsetHeight > boardBox.t * ky && left < boardBox.r * kx && left + el.offsetWidth > boardBox.l * kx) push = Math.ceil(boardBox.b * ky + gap - top); }
+      if (push !== was) { el._push = push; el.style.marginTop = push ? push + 'px' : ''; }
+    }
     function hud() {
       const T = game.T, q = game.q > 4 ? 'OT' : 'Q' + game.q, c = Math.ceil(game.clock), mm = Math.floor(c / 60), ss = String(c % 60).padStart(2, '0');
       const sHTML = `<span class="t" style="--c:${T[0].trim}">${T[0].abbr}</span><b>${T[0].score}</b><span class="mid">${q} ${mm}:${ss}<small>${Math.max(0, Math.ceil(game.shot))}</small></span><b>${T[1].score}</b><span class="t" style="--c:${T[1].color}">${T[1].abbr}</span>`;
       if (sHTML !== hudCache.s) { hudCache.s = sHTML; scoreEl.innerHTML = sHTML; }
       const mTxt = game.msgT > 0 ? game.msg : ''; if (mTxt !== hudCache.m) { hudCache.m = mTxt; msgEl.textContent = mTxt; }
-      // the message box drops below the "on fire" strip only while the two would overlap
-      let push = 0;
-      if (stripBox && mTxt) { const ky = h / PH, kx = w / PW, top = msgEl.offsetTop - msgPush, mid = msgEl.offsetLeft, half = msgEl.offsetWidth / 2;
-        if (top < stripBox.b * ky && top + msgEl.offsetHeight > stripBox.t * ky && mid - half < stripBox.r * kx && mid + half > stripBox.l * kx) push = Math.ceil(stripBox.b * ky + 4 - top); }
-      if (push !== msgPush) { msgPush = push; msgEl.style.marginTop = push ? push + 'px' : ''; }
+      // the message box drops below the Jumbotron only while the two would overlap
+      if (mTxt) dodge(msgEl, msgEl.offsetLeft - msgEl.offsetWidth / 2, 4);
+      const subs = ui.querySelector('.arc-subs'); if (subs) dodge(subs, subs.offsetLeft, 36);   // 36: leaves the message its row
+      if (tipEl.classList.contains('on')) dodge(tipEl, tipEl.offsetLeft, h > w ? 180 : 42);   // upright: 180 also clears the tallest sub card
       if (game.over && !ui.querySelector('.arc-end')) showEnd();
       if (game.half && !ui.querySelector('.arc-half')) showHalf();
       const SL2 = game.subLog || []; if (SL2.length > subSeen) {   // a quick card with who checked in and out
@@ -7881,7 +7885,7 @@ const ARC = (() => {
         px.restore(); } labels = [];
       if (meter) { meter.t += 1 / 60; if (meter.t > 0.6 && !(meter.pl.shooting)) meter = null; }
       if (game.rimShake > 0) game.rimShake -= 1 / 60;
-      scoreboard(shift);
+      scoreboard();
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
       ctx.drawImage(pc, 0, 0, PW * RS, PH * RS, 0, 0, cv.width, cv.height);
     }
@@ -7967,25 +7971,6 @@ const ARC = (() => {
       const F = FLAMES[FLAME_SEQ[frame % 4]];
       for (let r = 0; r < 8; r++) for (let q = 0; q < 5; q++) { const ch = F[r][q]; if (ch === '.') continue; px.fillStyle = ch === 'k' ? '#3a0a02' : ch === 'o' ? '#ff6a13' : '#ffee55'; px.fillRect(x + q, y + r, 1, 1); }
     }
-    // the "on fire" strip hanging right under the scoreboard (either size); stripBox lets the message box stay clear of it
-    let stripBox = null, stripName = '', stripSize = 0, stripKey = '';
-    function hotStrip(x0, y0, W2, H2, z) {
-      const pl = game.hotPl(); if (!pl) return;
-      const y = y0 + H2 + 2, sh2 = z === 2 ? 12 : 10, key = pl.p.name + '|' + W2 + '|' + z;
-      if (key !== stripKey) {   // last name in capitals, shrunk until a long one fits
-        stripKey = key; const n = pl.p.name.split(' '); if (n.length > 2 && /^(jr\.?|sr\.?|ii|iii|iv)$/i.test(n[n.length - 1])) n.pop();
-        stripName = n[n.length - 1].toUpperCase() + ' IS ON FIRE'; stripSize = z === 2 ? 16 : 14;
-        px.save(); while (stripSize > 8) { px.font = `900 ${stripSize}px "Arial Black", Impact, sans-serif`; if (px.measureText(stripName).width <= (W2 - 16) * RS) break; stripSize--; } px.restore();
-      }
-      px.fillStyle = '#0b0c12'; px.fillRect(x0 - 2, y, W2 + 4, sh2 + 2);
-      px.fillStyle = '#ff6a13'; px.fillRect(x0 - 1, y, W2 + 2, sh2 + 1);
-      px.fillStyle = '#7a1405'; px.fillRect(x0, y + 1, W2, sh2 - 1);
-      const f = Math.floor(game.t * 10);
-      for (let i = 9; i < W2 - 10; i += 4) { const hh = 1 + (i * 7 + f * 3) % 3; px.fillStyle = '#ff6a13'; px.fillRect(x0 + i, y + sh2 - hh, 2, hh); px.fillStyle = '#ffee55'; px.fillRect(x0 + i, y + sh2 - 1, 1, 1); }
-      drawFlame(x0 + 2, y + sh2 - 8, f); drawFlame(x0 + W2 - 7, y + sh2 - 8, f + 2);
-      px.save(); px.setTransform(1, 0, 0, 1, 0, 0); pixText(px, stripName, Math.round((x0 + W2 / 2) * RS), Math.round((y + 0.5 + sh2 / 2) * RS), stripSize, '#ffee55', 0, '#1a0000'); px.restore();
-      stripBox = { l: x0 - 2, r: x0 + W2 + 2, t: y, b: y + sh2 + 2 };
-    }
     function drawMeter() {
       if (!meterAt) return; const { x: mx, y: my, v: mv, col: mcol } = meterAt; meterAt = null; const mh = 16;
       {
@@ -7996,17 +7981,13 @@ const ARC = (() => {
       }
     }
     let meter = null;
-    /* ===================================================================================================
-       TEMPORARY SCOREBOARD DESIGN PREVIEW. Remove (or finish the winner) after Tanner picks.
-       Off unless window.__sbDesign is 'A', 'B', 'C' or 'D'. window.__sbSheet() shows all four side by side.
-       Everything here draws in half-size pixels (PW*RS by PH*RS) for finer detail.
-       =================================================================================================== */
-    const SB_NAMES = { A: 'The Jumbotron', B: 'TV Score Strip', C: '1976 Bulb Board', D: 'Corner Towers' };
+    // where the Jumbotron (and its "on fire" strip) is, so the DOM message and sub cards can stay clear of it
+    let boardBox = null;
+    const pauseEl = ui.querySelector('.arc-pause');
     const SB_FONT = { 0: [14,17,17,17,17,17,14], 1: [4,12,4,4,4,4,14], 2: [14,17,1,2,4,8,31], 3: [30,1,1,14,1,1,30], 4: [2,6,10,18,31,2,2], 5: [31,16,30,1,1,17,14], 6: [6,8,16,30,17,17,14], 7: [31,1,2,4,8,8,8], 8: [14,17,17,14,17,17,14], 9: [14,17,17,15,1,2,12],
-      A: [14,17,17,31,17,17,17], B: [30,17,17,30,17,17,30], C: [14,17,16,16,16,17,14], D: [28,18,17,17,17,18,28], E: [31,16,16,30,16,16,31], F: [31,16,16,30,16,16,16], G: [14,17,16,23,17,17,15], H: [17,17,17,31,17,17,17], I: [14,4,4,4,4,4,14], J: [7,2,2,2,2,18,12], K: [17,18,20,24,20,18,17], L: [16,16,16,16,16,16,31], M: [17,27,21,21,17,17,17], N: [17,17,25,21,19,17,17], O: [14,17,17,17,17,17,14], P: [30,17,17,30,16,16,16], Q: [14,17,17,17,21,18,13], R: [30,17,17,30,20,18,17], S: [15,16,16,14,1,1,30], T: [31,4,4,4,4,4,4], U: [17,17,17,17,17,17,14], V: [17,17,17,17,17,10,4], W: [17,17,17,21,21,21,10], X: [17,17,10,4,10,17,17], Y: [17,17,17,10,4,4,4], Z: [31,1,2,4,8,16,31] };
-    function sbPreview(id) {
-      if (id === 'none') return true;   // used by the sheet to grab the game with no board
-      if (!SB_NAMES[id]) return false;
+      A: [14,17,17,31,17,17,17], B: [30,17,17,30,17,17,30], C: [14,17,16,16,16,17,14], D: [28,18,17,17,17,18,28], E: [31,16,16,30,16,16,31], F: [31,16,16,30,16,16,16], G: [14,17,16,23,17,17,15], H: [17,17,17,31,17,17,17], I: [14,4,4,4,4,4,14], J: [7,2,2,2,2,18,12], K: [17,18,20,24,20,18,17], L: [16,16,16,16,16,16,31], M: [17,27,21,21,17,17,17], N: [17,17,25,21,19,17,17], O: [14,17,17,17,17,17,14], P: [30,17,17,30,16,16,16], Q: [14,17,17,17,21,18,13], R: [30,17,17,30,20,18,17], S: [15,16,16,14,1,1,30], T: [31,4,4,4,4,4,4], U: [17,17,17,17,17,17,14], V: [17,17,17,17,17,10,4], W: [17,17,17,21,21,21,10], X: [17,17,10,4,10,17,17], Y: [17,17,17,10,4,4,4], Z: [31,1,2,4,8,16,31], "'": [4,4,0,0,0,0,0], '-': [0,0,0,14,0,0,0], '.': [0,0,0,0,0,12,12] };
+    // The Jumbotron: the arcade scoreboard, drawn in half-size pixels (PW*RS by PH*RS) for finer detail
+    function scoreboard() {
       const T = game.T, W = PW * RS, cx = Math.round(W / 2);
       const mode = shortScr ? (camFar ? 'side' : 'close') : W >= 640 ? 'desk' : 'up';
       const c = Math.ceil(game.clock), clk = Math.floor(c / 60) + ':' + String(c % 60).padStart(2, '0');
@@ -8040,9 +8021,13 @@ const ARC = (() => {
       const middle = (x, y, cs, qs, col, qcol, gap, space) => { txt(clk, x, y, cs, col, null, gap); const sw = shotW(qs), all = tw(qTxt, qs) + 4 * qs + sw, left = x - all / 2, ry = y + 7 * cs + space; txt(qTxt, Math.round(left + tw(qTxt, qs) / 2), ry + 2, qs, qcol); shotBox(Math.round(left + all - sw / 2), ry, qs); };
       px.save(); px.setTransform(1, 0, 0, 1, 0, 0);
 
-      if (id === 'A') {   // center-hung arena cube on a roof truss
-        const d = { desk: { s: 7, cs: 4, qs: 2, as: 4, side: 84, top: 32, H: 49, mid: 140, pad: 28, slant: 10 }, up: { s: 5, cs: 3, qs: 2, as: 2, side: 8, top: 42, H: 62, mid: 80, pad: 16, slant: 8 }, side: { s: 6, cs: 3, qs: 2, as: 3, side: 66, top: 8, H: 52, mid: 100, pad: 30, slant: 7 }, close: { s: 4, cs: 2, qs: 2, as: 2, side: 46, top: 5, H: 36, mid: 76, pad: 20, slant: 4 } }[mode];
-        const desk = mode === 'desk', sw = mode === 'up' ? Math.min(tw('188', d.s) + d.pad, Math.floor((W - d.mid - 2 * d.side) / 2)) : tw('188', d.s) + d.pad, fw = sw * 2 + d.mid, fx = cx - Math.round(fw / 2), y = d.top;
+      {   // center-hung arena cube on a roof truss
+        const d ={ desk: { s: 7, cs: 4, qs: 2, as: 4, side: 84, top: 32, H: 49, mid: 140, pad: 28, slant: 10 }, up: { s: 5, cs: 3, qs: 2, as: 2, side: 8, top: 42, H: 62, mid: 80, pad: 16, slant: 8 }, side: { s: 6, cs: 3, qs: 2, as: 3, side: 66, top: 8, H: 52, mid: 100, pad: 30, slant: 7 }, close: { s: 4, cs: 2, qs: 2, as: 2, side: 46, top: 5, H: 36, mid: 76, pad: 20, slant: 4 } }[mode];
+        const room = Math.floor((W - d.mid - 2 * d.side) / 2);
+        if (mode === 'up' && room < tw('188', d.s) + 6) d.s = 4;   // narrow phones: smaller digits so 188 still fits
+        const desk = mode === 'desk', sw = mode === 'up' ? Math.min(tw('188', d.s) + d.pad, room) : tw('188', d.s) + d.pad, fw = sw * 2 + d.mid, fx = cx - Math.round(fw / 2), k = PH * RS / h;
+        // where the cube would reach under the pause button (notched or narrow screens), it hangs lower
+        const y = fx + fw + d.side > pauseEl.offsetLeft * k ? Math.max(d.top, Math.ceil((pauseEl.offsetTop + pauseEl.offsetHeight + 6) * k)) : d.top;
         // truss and cables
         if (desk) {   // a deep truss just under the roof edge, two thick cables, and open crowd between it and the cube
           const tx = fx - d.side, tL = fw + 2 * d.side;
@@ -8076,134 +8061,25 @@ const ARC = (() => {
         R(fx + sw, y + 2, 2, d.H - 4, '#2c3144'); R(fx + fw - sw - 2, y + 2, 2, d.H - 4, '#2c3144');
         const space = mode === 'close' ? 1 : mode === 'desk' ? 2 : 4, mh = 7 * d.cs + space + 7 * d.qs + 4;
         middle(cx, y + Math.round((d.H - mh) / 2), d.cs, d.qs, '#ffb347', '#e8e9f0', 0, space);
-      }
-
-      if (id === 'B' && mode === 'up') {   // upright phone: names and scores in the strip, clock line tucked underneath
-        const ab = 42, sw = 95, all = (ab + sw) * 2, x0 = cx - all / 2, y = 42, H = 43;
-        R(x0 - 2, y - 2, all + 4, H + 4, '#0b0c12'); R(x0, y, all, H, '#1c2030');
-        for (let i = 0; i < 2; i++) { plate(i, i ? x0 + all - ab : x0, y, ab, H, 2); txt(T[i].score, i ? cx + sw / 2 : cx - sw / 2, y + 4, 5, '#ffffff'); }
-        R(cx - 1, y + 2, 2, H - 4, '#4a5272');
-        const a = tw(clk, 3), b = tw(qTxt, 2), s = shotW(2), line = a + b + s + 20, l = cx - Math.round(line / 2), by = y + H + 2;
-        R(l - 8, by, line + 16, 27, '#0b0c12'); R(l - 6, by, line + 12, 25, '#07080d');
-        txt(clk, l + Math.round(a / 2), by + 2, 3, '#ffffff'); txt(qTxt, l + a + 10 + Math.round(b / 2), by + 6, 2, '#ffd34d'); shotBox(l + line - Math.round(s / 2), by + 4, 2);
-      }
-
-      if (id === 'B' && mode !== 'up') {   // slim television score strip
-        const d = { desk: { s: 6, cs: 4, qs: 2, as: 3, ab: 80, mid: 112, pad: 26, y: 8, H: 54 }, side: { s: 6, cs: 3, qs: 2, as: 3, ab: 72, mid: 100, pad: 20, y: 4, H: 52 }, close: { s: 4, cs: 2, qs: 2, as: 2, ab: 46, mid: 80, pad: 12, y: 2, H: 38 } }[mode];
-        const sw = tw('188', d.s) + d.pad, all = d.ab * 2 + sw * 2 + d.mid, x0 = cx - Math.round(all / 2), y = d.y;
-        R(x0 - 2, y - 2, all + 4, d.H + 4, '#0b0c12'); R(x0, y, all, d.H, '#1c2030');
-        for (let i = 0; i < 2; i++) {
-          const bx = i ? x0 + all - d.ab : x0, sx = i ? x0 + all - d.ab - sw : x0 + d.ab;
-          plate(i, bx, y, d.ab, d.H, d.as);
-          R(sx, y, sw, 2, '#4a5272'); txt(T[i].score, sx + sw / 2, y + Math.round((d.H - 7 * d.s) / 2), d.s, '#ffffff');
+        let bottom = y + d.H + 4;
+        const hot = game.hotPl();
+        if (hot) {   // the "on fire" sign, hung on two short cables under the cube
+          const n = hot.p.name.split(' '); if (n.length > 2 && /^(jr\.?|sr\.?|ii|iii|iv)$/i.test(n[n.length - 1])) n.pop();
+          const name = n[n.length - 1].normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/’/g, "'").toUpperCase() + ' IS ON FIRE';
+          const sy = desk ? 3 : 2, hy = bottom + 6, hh = 7 * sy + 10, f = Math.floor(game.t * 10);
+          let s = sy; while (s > 1 && tw(name, s) > fw - 36) s--;   // long names get narrower letters, not shorter ones
+          for (const x of [fx + 24, fx + fw - 28]) { R(x, bottom, 4, 6, '#14161f'); R(x, bottom, 2, 6, '#b9bfcc'); }
+          R(fx - 2, hy - 2, fw + 4, hh + 4, '#0b0c12'); R(fx, hy, fw, hh, '#6d7382'); R(fx, hy, fw, 2, '#d8ecff'); R(fx + 3, hy + 3, fw - 6, hh - 6, '#ff6a13'); R(fx + 4, hy + 4, fw - 8, hh - 8, '#7a1405');
+          for (let i = 20; i < fw - 22; i += 8) { const a = 2 + (i * 7 + f * 3) % 5; R(fx + i, hy + hh - 4 - a, 4, a, '#ff6a13'); R(fx + i, hy + hh - 6, 2, 2, '#ffee55'); }
+          px.save(); px.scale(2, 2); for (const [x, o] of [[fx + 6, 0], [fx + fw - 16, 2]]) drawFlame(x / 2, (hy + hh - 20) / 2, f + o); px.restore();
+          txt(name, cx, hy + 5, s, '#ffee55', '#1a0000', 0, sy);
+          bottom = hy + hh + 2;
         }
-        R(x0 + d.ab + sw, y, d.mid, d.H, '#07080d');
-        const space = mode === 'close' ? 2 : 4, mh = 7 * d.cs + space + 7 * d.qs + 4;
-        middle(cx, y + Math.round((d.H - mh) / 2), d.cs, d.qs, '#ffffff', '#ffd34d', 0, space);
+        boardBox = { l: (fx - d.side) / RS, r: (fx + fw + d.side) / RS, t: (y - 4) / RS, b: bottom / RS };
       }
-
-      if (id === 'C') {   // 1976 painted steel board: chase bulbs, flip-number cards, bulb clock
-        const d = { desk: { s: 7, cs: 5, qs: 2, as: 4, pl: 88, mid: 148, y: 6, H: 77, b: 8, cp: 6 }, up: { s: 5, cs: 3, qs: 2, as: 2, pl: 0, mid: 90, y: 42, H: 68, b: 5, cp: 4 }, side: { s: 6, cs: 3, qs: 2, as: 3, pl: 68, mid: 102, y: 2, H: 60, b: 5, cp: 8 }, close: { s: 4, cs: 2, qs: 2, as: 2, pl: 46, mid: 84, y: 2, H: 40, b: 3, cp: 6 } }[mode];
-        const cw = 5 * d.s + (mode === 'up' ? 4 : 6), ch = 7 * d.s + d.cp - (mode === 'up' ? 0 : 0), cards = cw * 3 + 4, g = d.pl ? 6 : 2;
-        const all = d.pl * 2 + cards * 2 + d.mid + d.b * 2 + (d.pl ? g * 2 : 0), x0 = cx - Math.round(all / 2), y = d.y;
-        if (y > 4) for (const x of [x0 + 30, x0 + all - 34]) for (let k = 0; k < y; k += 6) R(x + ((k / 6) % 2 ? 1 : 0), k, (k / 6) % 2 ? 2 : 4, 5, '#c9ccd4');   // chains
-        R(x0 - 2, y - 2, all + 4, d.H + 4, '#14100a'); R(x0, y, all, d.H, '#e9dcb4'); R(x0 + d.b, y + d.b, all - 2 * d.b, d.H - 2 * d.b, '#17462f');
-        const bs = d.b >= 8 ? 6 : d.b >= 5 ? 3 : 2, bo = Math.floor((d.b - bs) / 2), bulb = (x, yy, n) => R(x, yy, bs, bs, n % 2 ? '#ffb300' : '#7a4a12');
-        for (let x = x0 + bo, n = 0; x <= x0 + all - d.b; x += bs * 2 + 4, n++) { bulb(x, y + bo, n); bulb(x, y + d.H - d.b + bo, n + 1); }
-        for (let yy = y + d.b + 4, n = 1; yy < y + d.H - d.b - bs; yy += bs * 2 + 4, n++) { bulb(x0 + bo, yy, n); bulb(x0 + all - d.b + bo, yy, n); }
-        const inner = y + d.b, ih = d.H - 2 * d.b;
-        for (let i = 0; i < 2; i++) {
-          const plx = i ? x0 + all - d.b - d.pl : x0 + d.b, kx = d.pl ? (i ? plx - g - cards : plx + d.pl + g) : (i ? x0 + all - d.b - cards - g : x0 + d.b + g);
-          let ky = inner + Math.round((ih - ch) / 2);
-          if (d.pl) plate(i, plx + (i ? -2 : 2), ky, d.pl - 2, ch, d.as);
-          else { plate(i, kx, inner, cards, 18, 2); ky = inner + 18; }
-          const str = String(T[i].score).padStart(3, ' ');
-          for (let k = 0; k < 3; k++) {
-            const x = kx + k * (cw + 2), half = Math.round(ch / 2);
-            R(x, ky, cw, ch, '#0c0c10'); R(x, ky, cw, half, '#1d1d25');
-            if (str[k] !== ' ') txt(str[k], x + cw / 2, ky + Math.round((ch - 7 * d.s) / 2), d.s, '#fffaf0');
-            R(x, ky + half, cw, 1, '#000000'); R(x, ky + half - 2, 2, 5, '#b9a772'); R(x + cw - 2, ky + half - 2, 2, 5, '#b9a772');
-          }
-        }
-        const space = mode === 'close' || mode === 'up' ? 2 : 4, mh = 7 * d.cs + space + 7 * d.qs + 4;
-        middle(cx, inner + Math.round((ih - mh) / 2), d.cs, d.qs, '#ffc24a', '#f4ead0', d.cs >= 4 ? 1 : 0, space);
-      }
-
-      if (id === 'D') {   // one tower per team in the top corners, clock hanging in the middle
-        const d = { desk: { s: 6, cs: 5, qs: 3, as: 3, y: 4, H: 77, pad: 36, ab: 0, mid: 150, mh: 76 }, up: { s: 5, cs: 3, qs: 2, as: 2, y: 42, H: 62, pad: 4, ab: 0, mid: 88, mh: 50 }, side: { s: 6, cs: 3, qs: 2, as: 3, y: 4, H: 54, pad: 18, ab: 72, mid: 104, mh: 54 }, close: { s: 4, cs: 2, qs: 2, as: 2, y: 2, H: 38, pad: 10, ab: 46, mid: 82, mh: 38 } }[mode];
-        const sw = tw('188', d.s) + d.pad, bw = sw + d.ab;
-        const pauseX = Math.floor((w - 62) * W / Math.max(1, w)), inset = mode === 'up' ? 5 : Math.max(8, W - pauseX + 10);   // same gap both sides, clear of the pause button
-        for (let i = 0; i < 2; i++) {
-          const x = i ? W - inset - bw : inset, y = d.y, sx = d.ab && !i ? x + d.ab : x;
-          R(x - 4, y - 4, bw + 8, d.H + 8, '#0b0c12'); R(x - 2, y - 2, bw + 4, d.H + 4, '#e8e9f0'); R(x, y, bw, d.H, kits[i].bg);
-          if (d.ab) { abbr(i, (i ? x + sw : x) + d.ab / 2, y + Math.round((d.H - 7 * d.as) / 2), d.as, d.ab - 4); R(sx + (i ? 0 : 0), y + 3, sw - (i ? 0 : 3), d.H - 6, '#0d0f18'); txt(T[i].score, sx + sw / 2, y + Math.round((d.H - 7 * d.s) / 2), d.s, '#ffffff'); }
-          else { const band = 7 * d.as + (mode === 'desk' ? 4 : 6); abbr(i, x + bw / 2, y + (mode === 'desk' ? 2 : 3), d.as, bw - 6); R(x, y + band, bw, 3, kits[i].trim); R(x + 3, y + band + 3, bw - 6, d.H - band - 6, '#0d0f18'); txt(T[i].score, x + bw / 2, y + band + 3 + Math.round((d.H - band - 6 - 7 * d.s) / 2), d.s, '#ffffff'); }
-        }
-        const my = mode === 'up' ? d.y : d.y - 2, mx = cx - d.mid / 2, space = mode === 'close' || mode === 'up' ? 2 : mode === 'desk' ? 6 : 4, mh = 7 * d.cs + space + 7 * d.qs + 4;
-        R(mx - 2, my - 2, d.mid + 4, d.mh + 4, '#0b0c12'); R(mx, my, d.mid, d.mh, '#3d8bff'); R(mx + 2, my + 2, d.mid - 4, d.mh - 4, '#141826');
-        middle(cx, my + Math.round((d.mh - mh) / 2), d.cs, d.qs, '#ffb347', '#e8e9f0', 0, space);
-      }
-      px.restore(); return true;
+      px.restore();
     }
-    // the comparison sheet: one frozen game moment drawn four ways. Click or tap it to close.
-    if (typeof window !== 'undefined') window.__sbSheet = () => {
-      if (!root.isConnected) return;
-      const old = root.querySelector('.sb-sheet'); if (old) old.click();
-      const wasPaused = paused, wasDesign = window.__sbDesign; paused = true;
-      window.__sbDesign = 'none'; draw();
-      const base = document.createElement('canvas'); base.width = pc.width; base.height = pc.height; base.getContext('2d').drawImage(pc, 0, 0);
-      const phone = w < 600 || h < 500 || h > w * 1.2, rows = 4, lab = shortScr ? 13 : phone ? 17 : 24, gap = phone ? 2 : 6;
-      const cellW = w, cellH = (h - gap * (rows - 1)) / rows - lab;
-      const cropH = Math.min(pc.height, Math.floor(cellH * pc.width / cellW), phone ? pc.height : Math.round(165 * pc.width / w));   // computer: full width, top 165 screen pixels, so boards show at playing size
-      const sheet = document.createElement('div'); sheet.className = 'sb-sheet';
-      sheet.style.cssText = `position:absolute;inset:0;z-index:20;background:#05060a;display:grid;grid-template-columns:100%;gap:${gap}px;align-content:center;cursor:pointer`;
-      for (const k in SB_NAMES) {
-        px.setTransform(1, 0, 0, 1, 0, 0); px.drawImage(base, 0, 0); sbPreview(k);
-        const shotCv = document.createElement('canvas'); shotCv.width = pc.width; shotCv.height = cropH; shotCv.getContext('2d').drawImage(pc, 0, 0);
-        shotCv.style.cssText = 'display:block;width:100%;height:auto;image-rendering:pixelated';
-        const fig = document.createElement('div'), name = document.createElement('div');
-        name.textContent = `${k} · ${SB_NAMES[k]}`; name.style.cssText = `color:#ffd34d;font:900 ${shortScr ? 11 : phone ? 13 : 18}px/${lab}px "Courier New",monospace;text-align:center`;
-        fig.appendChild(name); fig.appendChild(shotCv); sheet.appendChild(fig);
-      }
-      window.__sbDesign = wasDesign; draw();
-      sheet.addEventListener('click', () => { sheet.remove(); paused = wasPaused; });
-      root.appendChild(sheet);
-    };
-    /* ================================= end of temporary design preview ================================= */
-    // pixel scoreboard: team colors, LED clock, red shot clock
-    // The scoreboard is part of the arena, like a real scorer's table board: an LED sign on posts above the far sideline at center court.
-    // When the camera has moved away from it, the same board pins to the top of the screen so the score is always in view.
     let refX = 47;
-    function scoreboard(sh) {
-      stripBox = null;
-      if (typeof window !== 'undefined' && window.__sbDesign && sbPreview(window.__sbDesign)) return;   // TEMPORARY design preview, see above
-      const T = game.T, c = Math.ceil(game.clock), clk = Math.floor(c / 60) + ':' + String(c % 60).padStart(2, '0'), ap = 3 * SC;
-      const shotTxt = String(Math.max(0, Math.ceil(game.shot))), qTxt = game.q > 4 ? 'OT' : ['1ST', '2ND', '3RD', '4TH'][game.q - 1];
-      const dims = z => { const wTeam = 26 * z, wScore = microW('188', 2 * z) + 4 * z, wMid = Math.max(microW(clk, 2 * z), 8 * z + 3 + microW(shotTxt, z)) + 8 * z; return { z, wTeam, wScore, wMid, W2: wTeam * 2 + wScore * 2 + wMid + 6 * z, H2: 20 * z }; };
-      const [cx3] = toScr(47, 0, 0), floorTop = Math.round(wy(0) - ap - camPy());
-      let D = dims(2), x0 = Math.round(cx3 + sh - D.W2 / 2), y0 = floorTop - D.H2 - 14;
-      const inWorld = x0 >= -4 && x0 + D.W2 <= PW + 4 && y0 >= 2;
-      if (inWorld) {   // two posts down to the scorer's table at the edge of the floor
-        const pl2 = x0 + Math.round(D.W2 * 0.2), pr2 = x0 + Math.round(D.W2 * 0.8) - 3;
-        px.fillStyle = '#14161f'; px.fillRect(x0 + 6, floorTop - 7, D.W2 - 12, 7); px.fillStyle = T[0].pri; px.fillRect(x0 + 7, floorTop - 6, D.W2 - 14, 4); px.fillStyle = T[0].sec; px.fillRect(x0 + 7, floorTop - 6, D.W2 - 14, 1);
-        px.fillStyle = '#5a5f6b'; px.fillRect(pl2, y0 + D.H2, 3, floorTop - 7 - y0 - D.H2); px.fillRect(pr2, y0 + D.H2, 3, floorTop - 7 - y0 - D.H2);
-        px.fillStyle = '#9aa0ad'; px.fillRect(pl2, y0 + D.H2, 1, floorTop - 7 - y0 - D.H2); px.fillRect(pr2, y0 + D.H2, 1, floorTop - 7 - y0 - D.H2);
-      } else { D = dims(1); x0 = Math.round(PW / 2 - D.W2 / 2); y0 = 3; }
-      const { z, wTeam, wScore, wMid, W2, H2 } = D;
-      px.fillStyle = '#0b0c12'; px.fillRect(x0 - 2, y0 - 2, W2 + 4, H2 + 4);
-      px.fillStyle = '#3d8bff'; px.fillRect(x0 - 1, y0 - 1, W2 + 2, 1); px.fillRect(x0 - 1, y0 + H2, W2 + 2, 1); px.fillRect(x0 - 1, y0, 1, H2); px.fillRect(x0 + W2, y0, 1, H2);
-      px.fillStyle = '#1c1f2e'; px.fillRect(x0, y0, W2, H2);
-      const team = (Ti, x) => { px.fillStyle = Ti.pri; px.fillRect(x, y0 + 2 * z, wTeam, H2 - 4 * z); px.fillStyle = Ti.sec; px.fillRect(x, y0 + H2 - 3 * z, wTeam, z); pixText(px, Ti.abbr, x + wTeam / 2, y0 + H2 / 2 - z, Math.round(10 * z), '#ffffff', 0, '#0b0c12'); };
-      const pad = 2 * z;
-      team(T[0], x0 + pad);
-      micro(px, T[0].score, x0 + pad + wTeam + Math.round((wScore - microW(T[0].score, 2 * z)) / 2), y0 + 5 * z, 2 * z, '#ffffff');
-      const mx = x0 + pad + wTeam + wScore; px.fillStyle = '#0b0c12'; px.fillRect(mx, y0 + z, wMid, H2 - 2 * z);
-      micro(px, clk, mx + Math.round((wMid - microW(clk, 2 * z)) / 2), y0 + 2 * z, 2 * z, '#ffb347');
-      pixText(px, qTxt, mx + 3 * z + 7 * z, y0 + 15 * z, Math.round(7 * z), '#c9cbd6'); micro(px, shotTxt, mx + wMid - 3 * z - microW(shotTxt, z), y0 + 13 * z, z, game.shot <= 5 ? '#ff5a4a' : '#ff8a7a');
-      micro(px, T[1].score, mx + wMid + Math.round((wScore - microW(T[1].score, 2 * z)) / 2), y0 + 5 * z, 2 * z, '#ffffff');
-      team(T[1], mx + wMid + wScore);
-      hotStrip(x0, y0, W2, H2, z);
-    }
     function drawRef(sh, rx, ry) {
       const [x0, y0] = toScr(rx != null ? rx : 47, ry != null ? ry : HY + 3, 0), x = x0 + sh, R = (a, b2, w2, h2, c2) => { px.fillStyle = c2; px.fillRect(x + a, y0 + b2, w2, h2); };
       px.fillStyle = 'rgba(0,0,0,.28)'; px.beginPath(); px.ellipse(x, y0, 5, 2, 0, 0, Math.PI * 2); px.fill();
@@ -8571,7 +8447,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-12-29d';
+const APP_VERSION = '2026-12-30a';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
