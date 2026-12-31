@@ -3694,6 +3694,58 @@ function allStarGame(L) {
   L.allstar[y] = { East: sel.East.map(p => p.id), West: sel.West.map(p => p.id), es, ws, mvp: mvp.id, line: ln };
   const mine = sel.East.concat(sel.West).filter(p => p.team === L.user);
   addNews(L, `All-Star Game: ${win} ${Math.max(es, ws)}, ${win === 'East' ? 'West' : 'East'} ${Math.min(es, ws)}. MVP: ${mvp.name} (${ln}).${!hasUser(L) ? '' : mine.length ? ' Your All-Stars: ' + mine.map(p => p.name).join(', ') + '.' : ' None of your players made the team.'}`);
+  allStarSaturday(L);
+}
+// Well-known real dunkers, matched with normName (so no suffixes: both Larry Nances count).
+const DUNKERS = new Set(('juliuserving dominiquewilkins larrynance darrellgriffith michaeljordan clydedrexler orlandowoolridge terencestansbury spudwebb geraldwilkins jeromekersey ronharper kennywalker shawnkemp kennysmith deebrown rexchapman staceyaugmon cedricceballos haroldminer isaiahrider kobebryant vincecarter tracymcgrady stevefrancis jerrystackhouse rickydavis barondavis jasonrichardson desmondmason amarestoudemire joshsmith andreiguodala naterobinson dwighthoward geraldgreen rudygay jrsmith shannonbrown demarderozan blakegriffin javalemcgee paulgeorge terrenceross zachlavine aarongordon victoroladipo donovanmitchell dennissmith derrickjones hamidoudiallo milesbridges anferneesimons obitoppin macmcclung jalengreen jamorant anthonyedwards zionwilliamson shaedonsharpe jaimejaquez stephoncastle').split(' '));
+// Career mode only. Real first seasons: dunk contest 1983-84 (none in 1997-98), three-point contest 1985-86. The 1998-99 lockout never gets here.
+function allStarSaturday(L) {
+  if (!L.career) return;
+  const y = L.year, W = L.allstar[y], early = y < 2002;
+  const pool = Object.values(L.players).map(p => ({ p, h: p.hist[y], t: L.teams[p.team] })).filter(x => x.t && x.h && x.h.g && !x.p.inj && x.h.g >= (x.t.w + x.t.l) * 0.5);
+  const invite = (list, rank, n) => list.map(x => Object.assign({ bid: rank(x) }, x)).sort((a, b) => b.bid - a.bid).slice(0, n);
+  const run = (key, field, cuts, score) => {
+    if (field.length < 4) return;
+    let left = field;
+    W[key] = cuts.concat(0).map(n => {
+      const r = left.map(x => ({ x, s: score(x), tie: Math.random() })).sort((a, b) => b.s - a.s || b.tie - a.tie);
+      left = r.slice(0, n).map(e => e.x);
+      return r.map(e => ({ id: e.x.p.id, n: e.x.p.name, tm: e.x.p.team, s: e.s }));
+    });
+    const win = W[key][cuts.length][0];
+    giveAward(L, key, L.players[win.id], `${win.s} points in the final`, win.tm);
+    addNews(L, `${AWARD_NAMES[key].replace(' champion', '')}: ${win.n} (${L.teams[win.tm].abbr}) wins with ${win.s} points in the final.`);
+  };
+  if (y >= 1983 && y !== 1997) {
+    // Dunk rating: a career player's own athleticism; others are read from their ratings, with a floor for famous real dunkers.
+    const known = p => p.real && DUNKERS.has(normName(p.name));
+    const rel = (p, k, cap) => Math.min(cap, (p.prof[k] || 0) / PROF[p.pos][k]);
+    const leap = p => {
+      const r = p.sk ? p.sk.ath : Math.min(88, 60 +(p.ovr - 60) * 0.2 + rel(p, 'blk', 2.5) * 8 + rel(p, 'stl', 2) * 5 + (27 - p.age) * 0.8 - ({ PF: 4, C: 10 }[p.pos] || 0) - (p.prof.t3 || 0) * 3 - (p.prof.ast || 0));
+      return known(p) ? Math.max(89, r) : r;
+    };
+    const merit = ({ p, h }) => leap(p) + Math.min(25, h.pts / h.g) * 0.4 + ((h.fgm || 0) / Math.max(1, h.fga || 0) - 0.45) * 40;   // plus this season: scoring and finishing
+    const able = pool.filter(x => known(x.p) ? x.p.age <= 34 : x.p.age <= 30 && x.h.pts >= x.h.g * 6);
+    const field = invite(able, x => merit(x) + R.norm() * 4, 8);   // bent on purpose: real fields shrank to four, which left deserving players out
+    const avg = field.reduce((s, x) => s + merit(x), 0) / field.length;
+    const dunk = x => Math.round(clamp(43 + clamp((merit(x) - avg) * 0.15, -2, 2) + R.norm() * 4, 30, 50));
+    run('dunk', field, [4, 2], x => dunk(x) + dunk(x));
+  }
+  if (y >= 1985) {
+    const acc = h => ((h.tpm || 0) + 40 * era(y).tp3) / ((h.tpa || 0) + 40);   // a few lucky makes don't make a shooter: small samples sit near the league average
+    // Three-point rating: the same one the arcade shoots with.
+    const stroke = p => clamp(0.27 + ((p.prof.ft || 0.72) - 0.72) * 0.55 + Math.min(1, (p.prof.t3 || 0) / 2) * 0.1 + (p.ovr - 60) * 0.004, 0.18, 0.48);
+    const enough = Math.max(1, era(y).tpa * 0.08);   // attempts a game, rising with the era's volume
+    const able = pool.filter(x => x.h.tpm && x.h.tpa >= x.h.g * enough && x.h.tpm / x.h.tpa > era(y).tp3);   // and better than the league from out there
+    // full marks at 30% of an average team's makes, and never for under 1.5 a game
+    const volume = h => Math.min(1, h.tpm / h.g / Math.max(1.5, era(y).tpm * 0.3));
+    const field = invite(able, x => stroke(x.p) * 60 + acc(x.h) * 100 + volume(x.h) * 20 + R.norm() * 3, 8);
+    run('three', field, early ? [4, 2] : [3], x => {
+      const q = clamp(0.52 + (acc(x.h) - 0.36) * 0.6 + (stroke(x.p) - 0.36) * 0.8 + R.norm() * 0.06, 0.3, 0.75);
+      let s = 0; for (let i = 1; i <= 25; i++) if (Math.random() < q) s += i % 5 ? 1 : 2;   // 5 racks, money ball last
+      return s;
+    });
+  }
 }
 function endWeek(L) {
   weeklyMorale(L, L.wkres || {}); holdoutWeek(L); tradeRequestWeek(L); scoutWeek(L);
@@ -3882,7 +3934,7 @@ function finishSeason(L) {
 /* ---------- awards ---------- */
 const AWARD_NAMES = { mvp: 'MVP', dpoy: 'Defensive Player of the Year', roy: 'Rookie of the Year', smoy: 'Sixth Man of the Year', mip: 'Most Improved Player',
   alnba: 'All-NBA First Team', alnba2: 'All-NBA Second Team', alnba3: 'All-NBA Third Team', alldef: 'All-Defensive First Team', alldef2: 'All-Defensive Second Team',
-  allstar: 'All-Star', asgmvp: 'All-Star Game MVP', fmvp: 'Finals MVP',
+  allstar: 'All-Star', asgmvp: 'All-Star Game MVP', fmvp: 'Finals MVP', dunk: 'Slam Dunk Contest champion', three: 'Three-Point Contest champion',
   ptsT: 'Scoring champion', rebT: 'Rebounding champion', astT: 'Assists leader', stlT: 'Steals leader', blkT: 'Blocks leader' };
 const MULTI_AWARDS = ['alnba', 'alnba2', 'alnba3', 'alldef', 'alldef2', 'allstar'];
 const fmt1 = v => (Math.round(v * 10) / 10).toFixed(1);
@@ -4909,7 +4961,7 @@ const API = { resignQuote, signQuote, OPT_MULT, optOn, optText, teamOption, auto
   resignPrice, offerScore, baseAsk, placeBid, withdrawBid, bidOutlook, advanceFA, interestedTeams, extInfo, extend, FA_ROUNDS, canSignOutside,
   leaders, LEAD, potKnown, potKnownBy, potFor, valueFor, shownPot, LOTTERY_TXT, poDepth,
   whatItTakes, raiseMax, meanFactor, INC_NAME, incFor, incHit, likelyBonus, payBonuses, userTerms,
-  HOOKS, hasUser, cuttable, aiStyles, logInjury, endContractAt, contractYears, isMine, mor, addMor, raceFor, teamModes, prodScore, careerScore, retireJerseys, franchiseScore, HOFG, isGuard, mkPlayer, PROF, finishProfile, slotGrade, COLLEGES, BIG_SCHOOLS, cleanName, rookieDeal, progress, classBoard, injuries, allStarDay, finishSeason };
+  HOOKS, hasUser, cuttable, aiStyles, logInjury, endContractAt, contractYears, isMine, mor, addMor, raceFor, teamModes, prodScore, careerScore, retireJerseys, franchiseScore, HOFG, isGuard, mkPlayer, PROF, finishProfile, slotGrade, COLLEGES, BIG_SCHOOLS, cleanName, rookieDeal, progress, classBoard, injuries, allStarDay, allStarSaturday, finishSeason };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.HW = API;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -5177,6 +5229,7 @@ function careerToGM(L, tid) {
   if (!gmJobs(L).includes(tid)) return 'That job is not open.';
   const keep = careerSummary(L); (L.careers = L.careers || []).push(keep);
   delete L.career;
+  L.news = L.news.filter(n => !/^(All-Star Saturday:|(Slam Dunk|Three-Point) Contest( champion|:))/.test(n.s));   // contests are career mode only
   L.user = tid; L.job = { sec: 60, hist: [] }; L.decisions = []; L.decided = L.decided || {}; L.offers = []; L.fired = null; L.plan = null; L.diff = L.diff || 'pro';
   const t = L.teams[tid]; t.coach = t.coach || { off: 'bal', def: 'man', tempo: 50, rot: 9, youth: false };
   H.ensureLeague(L);
@@ -5313,6 +5366,15 @@ function watch(L) {
   if (L.phase === 'season-over' && c.goals && !c.goals.done) { judgeGoals(L); milestones(L); }
   if (L.phase === 'season-over' && p.hist[L.year] && !(c.earn || {})[L.year]) { c.earn = c.earn || {}; c.earn[L.year] = (H.salFor(p, L.year) || 0) + ((p.bon || {})[L.year] || 0); if ((p.bon || {})[L.year]) feed(L, `${p.name} earned ${H.money(p.bon[L.year])} in contract bonuses.`, 'con'); }
   if (c.pw && c.pw.judge) judgePower(L);
+  // All-Star Saturday without a win (a win reaches the feed as an award)
+  const sat = (L.allstar || {})[L.year];
+  if (sat && c.satY !== L.year) {
+    c.satY = L.year;
+    for (const k of ['dunk', 'three']) {
+      const rounds = sat[k] || [], went = rounds.filter(r => r.some(e => e.id === c.pid)).length;
+      if (went && rounds[rounds.length - 1][0].id !== c.pid) feed(L, `All-Star Saturday: ${p.name} ${went === rounds.length ? 'reached the final of' : 'was knocked out of'} the ${k === 'dunk' ? 'Slam Dunk' : 'Three-Point'} Contest.`, 'award');
+    }
+  }
   // new awards
   const n = (p.awards || []).length; if (c.nAw == null) c.nAw = n;
   if (n > c.nAw) { (p.awards || []).slice(c.nAw).forEach(a => feed(L, `${H.AWARD_NAMES[a.a] || a.a} (${H.seasonLabel(a.y)})${a.a === 'allstar' ? '' : '!'}`, 'award')); c.nAw = n; }
@@ -8383,6 +8445,7 @@ const HELP = [
 <p><b>Alerts.</b> Big news about you shows at the top of the Career tab until you dismiss it: a trade, trade rumors, losing your starting spot, a buyout offer. Old alerts clear each new season.</p>
 <p><b>Buyouts.</b> After the trade deadline a rebuilding team may offer to buy out a veteran. You choose: give back part of your salary and sign for the minimum with a contender from the list, or stay.</p>
 <p><b>Season goals.</b> Three targets set on opening night (points, a team result, and an honor or a role goal). Each one you meet builds the coach's trust and raises what teams will pay you in your next free agency; misses cost a little trust.</p>
+<p><b>All-Star Saturday</b> (career mode only). At the All-Star break, from 1983-84 there is a slam dunk contest (none in 1997-98) and from 1985-86 a three-point contest; neither is held in 1998-99. Invitations go by ratings and that season's stats: athleticism, scoring and FG% for dunks; three-point shooting, threes made and 3P% (with enough attempts) for threes. Results are on the Career tab and under League &gt; History. Winning is an honor only; it doesn't change trade value, legacy or the Hall of Fame.</p>
 <p><b>Awards race.</b> After ten games, the Career tab shows where you'd finish if the season ended today: MVP, All-Star (rank in your conference), All-NBA, and Rookie of the Year, Sixth Man or Defensive Player when you're in the running.</p>
 <p><b>Training so far.</b> During the season the training card shows how many games of work you've put into each skill and roughly what this summer's growth looks like at your age.</p>
 <p><b>Milestones.</b> Round numbers (10,000 points and so on) and the real legends you pass on the all-time points list show in your story, and the Career tab shows the next ones.</p>
@@ -8424,7 +8487,7 @@ const HELP = [
 <p><b>Stats tab</b>:</p>
 <ul>
 <li><b>Teams</b>: team stats per game (tap a column to sort). <b>My players</b>: your players this season. <b>Careers</b>: career numbers in this league. Tap a name for year-by-year stats.</li>
-<li><b>Awards</b>: MVP and the rest, All-NBA and All-Defensive teams, the All-Star Game. Awards start in their real years (Defensive Player and Sixth Man 1982-83, Most Improved 1985-86, All-NBA Third Team 1988-89).</li>
+<li><b>Awards</b>: MVP and the rest, All-NBA and All-Defensive teams, the All-Star Game (career mode adds the dunk and three-point contests). Awards start in their real years (Defensive Player and Sixth Man 1982-83, Most Improved 1985-86, All-NBA Third Team 1988-89).</li>
 <li><b>Records</b>: the record book for the league or any franchise: single-season, career and playoff leaders, best and worst seasons.</li>
 </ul>
 <p>Only seasons played in this league count; real stats before your start season aren't included. Hall of Fame: players become eligible four full seasons after retiring. A franchise retires a jersey after at least four strong seasons there, or for a Hall of Famer.</p>` },
@@ -8481,7 +8544,7 @@ const HELP_TAB = { games: 'career', team: 'career', home: 'office', roster: 'ros
 (function () {
 'use strict';
 const G = window.HW;
-const APP_VERSION = '2026-12-30b';
+const APP_VERSION = '2026-12-30c';
 let L = null;                                              // league
 let IM = { pg: {}, adv: {}, drafts: {}, future: {} };                  // tables you imported yourself
 // Built-in data (nba-data.json, every season and draft from Basketball-Reference) merged with your own imports.
@@ -9302,10 +9365,11 @@ function playerCard(p) {
   const cols = [{ h: 'Season', f: r => typeof r.y === 'number' ? SL(r.y) : r.y }, { h: 'Tm', f: tm }].concat(perGameCols(false));
   const tot = sumHist(p);
   const totRow = { y: 'Career', s: Object.assign({}, tot, { tm: null }) };
-  const cnt = {}; (p.awards || []).forEach(a => { if (G.MULTI_AWARDS.includes(a.a) || /T$/.test(a.a)) cnt[a.a] = (cnt[a.a] || 0) + 1; });
+  const own = (p.awards || []).filter(a => L.career || (a.a !== 'dunk' && a.a !== 'three'));   // contests are career mode only
+  const cnt = {}; own.forEach(a =>{ if (G.MULTI_AWARDS.includes(a.a) || /T$/.test(a.a)) cnt[a.a] = (cnt[a.a] || 0) + 1; });
   const jr = Object.entries(L.jerseys || {}).filter(([t, a]) => a.some(j => j.pid === p.id)).map(([t]) => `<span class="award">Jersey retired by ${esc(L.teams[t].abbr)}</span>`).join('');
   const aw = jr + (p.hof > 0 ? `<span class="award">Hall of Fame ${p.hof + 1}</span>` : '') + (p.rings ? `<span class="award">${p.rings}× champion</span>` : '')
-    + (p.awards || []).filter(a => !(G.MULTI_AWARDS.includes(a.a) || /T$/.test(a.a))).map(a => `<span class="award">${SL(a.y)} ${esc(G.AWARD_NAMES[a.a])}</span>`).join('')
+    + own.filter(a => !(G.MULTI_AWARDS.includes(a.a) || /T$/.test(a.a))).map(a => `<span class="award">${SL(a.y)} ${esc(G.AWARD_NAMES[a.a])}</span>`).join('')
     + Object.entries(cnt).map(([k, n]) => `<span class="award">${n > 1 ? n + '× ' : ''}${esc(G.AWARD_NAMES[k])}</span>`).join('');
   return `<section class="card hero"><div class="split"><div><div class="eyebrow">${esc(p.pos)} · age ${p.age} · ${p.team >= 0 && L.teams[p.team] ? esc(tname(L.teams[p.team])) : (p.team === -2 || p.retiredYear ? 'Retired' : 'Free agent')}</div><h2>${esc(p.name)}</h2>${p.retiredYear == null && p.team !== -2 ? `<div class="archs">${archTags(p)}</div>` : ''}</div><button class="btn sm" data-act="statPlayer" data-id="">Close</button></div>
     ${aw ? `<div class="awards">${aw}</div>` : ''}
@@ -9356,7 +9420,7 @@ function vStats() {
   if (mode === 'awards') {
     const A = L.awards || {}, ys = Object.keys(A).map(Number).sort((a, b) => b - a);
     const one = (yy, k) => { const list = [].concat(A[yy][k] || []); return list.map(a => `<div class="aw ${a.tid === L.user ? 'mine' : ''}"><span class="aw-k">${esc(G.AWARD_NAMES[k])}</span><span class="aw-p"><button class="lnk" data-act="statPlayer" data-id="${a.pid}">${esc(a.pos)} ${esc(a.name)}</button>, ${esc(L.teams[a.tid].abbr)}</span><span class="small">${esc(a.line)}</span></div>`).join(''); };
-    h += `<section class="card"><h3>Awards</h3><p class="small">All-Stars are named at midseason. Other awards come when the regular season ends; Finals MVP after the Finals. Defensive Player and Sixth Man start in 1982-83, Most Improved in 1985-86, and the All-NBA Third Team in 1988-89, as they did in real life.</p>${ys.length ? ys.map(yy => `<div class="aw-year"><div class="eyebrow">${SL(yy)}</div>${['mvp', 'fmvp', 'dpoy', 'roy', 'smoy', 'mip', 'asgmvp'].filter(k => A[yy][k]).map(k => one(yy, k)).join('')}
+    h += `<section class="card"><h3>Awards</h3><p class="small">All-Stars are named at midseason. Other awards come when the regular season ends; Finals MVP after the Finals. Defensive Player and Sixth Man start in 1982-83, Most Improved in 1985-86, and the All-NBA Third Team in 1988-89, as they did in real life.</p>${ys.length ? ys.map(yy => `<div class="aw-year"><div class="eyebrow">${SL(yy)}</div>${['mvp', 'fmvp', 'dpoy', 'roy', 'smoy', 'mip', 'asgmvp', ...(L.career ? ['dunk', 'three'] : [])].filter(k => A[yy][k]).map(k => one(yy, k)).join('')}
       ${['alnba', 'alnba2', 'alnba3', 'alldef', 'alldef2'].filter(k => A[yy][k]).map(k => `<div class="aw"><span class="aw-k">${esc(G.AWARD_NAMES[k])}</span><span class="small">${A[yy][k].map(a => `<button class="lnk" data-act="statPlayer" data-id="${a.pid}">${esc(a.name)}</button> <span class="${a.tid === L.user ? 'good' : ''}">${esc(L.teams[a.tid].abbr)}</span>`).join(' · ')}</span></div>`).join('')}
       ${['ptsT', 'rebT', 'astT', 'stlT', 'blkT'].some(k => A[yy][k]) ? `<div class="aw"><span class="aw-k">Statistical leaders</span><span class="small">${['ptsT', 'rebT', 'astT', 'stlT', 'blkT'].filter(k => A[yy][k]).map(k => `${esc(A[yy][k].line)} <button class="lnk" data-act="statPlayer" data-id="${A[yy][k].pid}">${esc(A[yy][k].name)}</button>`).join(' · ')}</span></div>` : ''}
       ${A[yy].allstar ? `<div class="aw"><span class="aw-k">All-Stars (${A[yy].allstar.length})</span><span class="small">${A[yy].allstar.map(a => `<span class="${a.tid === L.user ? 'good' : ''}">${esc(a.name)}</span>`).join(', ')}</span></div>` : ''}</div>`).join('') : '<p>No awards yet. All-Stars are named midseason; the rest come when the regular season ends.</p>'}</section>`;
@@ -9416,6 +9480,20 @@ function recordBookView() {
 }
 
 /* ---------- League ---------- */
+// One season's dunk and three-point contests; nothing for seasons (or older saves) without them.
+function saturdayCard(y, open) {
+  const W = (L.allstar || {})[y] || {}, list = [['dunk', 'Slam Dunk Contest'], ['three', 'Three-Point Contest']].filter(([k]) => W[k]);
+  if (!L.career || !list.length) return '';
+  const yours = e => e.id === L.career.pid;
+  const ab = e => L.teams[e.tm] ? esc(L.teams[e.tm].abbr) : '';
+  const winners = list.map(([k, n]) => { const w = W[k][W[k].length - 1][0]; return `<div class="small">${n}: <b>${esc(w.n)}</b>, ${ab(w)}</div>`; }).join('');
+  const notes = list.map(([k, n]) => { const w = W[k][W[k].length - 1][0], mine = W[k][0].filter(yours); return !mine.length ? '' : `<div class="small good"><b>★ ${yours(w) ? `${esc(w.n)} won the ${n}!` : `In the ${n}: ${mine.map(e => esc(e.n)).join(', ')}`}</b></div>`; }).join('');
+  const round = (r, i, all) => `<div class="eyebrow">${i === all.length - 1 ? 'Final' : i ? 'Semifinal' : 'First round'}</div><table class="tbl"><tbody>${r.map((e, j) => `<tr class="${yours(e) ? 'me' : ''}"><td style="width:34px">${j + 1}</td><td class="l">${G.getP(L, e.id) ? `<button class="lnk" data-act="statPlayer" data-id="${e.id}">${esc(e.n)}</button>` : esc(e.n)} <span class="small">${ab(e)}</span>${i === all.length - 1 && !j ? ' <span class="tag">Winner</span>' : ''}</td><td><b>${e.s}</b></td></tr>`).join('')}</tbody></table>`;
+  return `<details class="card help-sec"${open ? ' open' : ''}><summary><div><h3>All-Star Saturday ${SL(y)}</h3>${winners}${notes}</div></summary>
+    ${list.map(([k, n]) => `<h3 class="sub">${n}</h3>` + W[k].map(round).reverse().join('')).join('')}
+    <p class="small">Dunks: two per round, five judges, 100 max. Threes: five racks of five, the last ball of each worth 2, 30 max. Ties go to a tiebreaker.</p></details>`;
+}
+const saturdayNow = () => saturdayCard(L.year, L.phase === 'regular' && L.day - G.allStarDay(L) < 14);
 function divTable(conf, div) {
   const list = L.teams.filter(t => t.conf === conf && t.div === div), teams = G.sortTeams(L, list);
   return `<section class="card"><h3>${div} Division</h3><table class="tbl"><thead><tr><th>Team</th><th>W</th><th>L</th><th>PCT</th><th>GB</th></tr></thead><tbody>
@@ -9465,6 +9543,7 @@ function vLeagueInner() {
   if (ui.lg === 'hist') {
     const AS = L.allstar || {}, asy = Object.keys(AS).map(Number).sort((a, b) => b - a);
     if (asy.length) h += `<section class="card"><h3>All-Star Games</h3><table class="tbl"><tbody>${asy.map(y => { const g = AS[y], mv = G.getP(L, g.mvp); return `<tr><td>${SL(y)}</td><td class="l">${g.es > g.ws ? 'East' : 'West'} ${Math.max(g.es, g.ws)}-${Math.min(g.es, g.ws)}</td><td class="l small">MVP ${mv ? esc(mv.name) : ''}</td></tr>`; }).join('')}</tbody></table></section>`;
+    h += asy.map((y, i) => saturdayCard(y, !i)).join('');
     h += `<section class="card"><h3>Champions</h3>${L.champs.length ? `<table class="tbl"><tbody>${L.champs.map(c => `<tr class="${c.champ === L.user ? 'me' : ''}"><td>${SL(c.y)}</td><td class="l">${esc(tname(L.teams[c.champ]))}</td><td class="l small">over ${esc(L.teams[c.loser].abbr)}</td><td>${c.score}</td></tr>`).join('')}</tbody></table>` : '<p>No champions crowned yet.</p>'}</section>`;
     const hs = me().hist.slice().reverse();
     h += `<section class="card"><h3>${esc(me().name)} by season</h3>${hs.length ? `<table class="tbl"><tbody>${hs.map(s => `<tr><td>${SL(s.y)}</td><td>${s.w}-${s.l}</td><td class="l">${esc(s.res)}</td></tr>`).join('')}</tbody></table>` : '<p>Your first season is under way.</p>'}</section>`;
@@ -10038,7 +10117,7 @@ function cHome() {
   let h = alertsCard();
   if (ui.box) h += boxCard(ui.box);
   if (c.stage === 'predraft') return h + predraftCard(p) + playerHero(p) + feedCard(4) + pastCareers();
-  if (L.phase === 'regular' || L.phase === 'playoffs') h += seasonCard(p) + goalsCard() + raceCard() + trainingCard() + (L.phase === 'regular' ? coachCard() : '') + playerHero(p);
+  if (L.phase === 'regular' || L.phase === 'playoffs') h += seasonCard(p) + saturdayNow() + goalsCard() + raceCard() + trainingCard() + (L.phase === 'regular' ? coachCard() : '') + playerHero(p);
   else if (L.phase === 'season-over') h += seasonOverCard(p) + goalsCard() + playerHero(p);
   else if (L.phase === 'offseason') h += cOffersCard() + olyCard() + offseasonCard(p) + summerCard() + (c.drafted && c.drafted.y === L.year + 1 ? draftBoard() : '') + coachCard() + playerHero(p);
   else if (L.phase === 'preseason') h += preseasonCard(p) + devCard() + coachCard() + trainingCard() + playerHero(p);
